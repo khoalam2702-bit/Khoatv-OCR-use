@@ -12,7 +12,7 @@ Web App quét và bóc tách 13 loại tài liệu (CCCD, hộ chiếu, GPLX, gi
 
 ## Cấu trúc lưu trữ trên Drive
 
-Thư mục gốc: `10H3azrz0_xObAmQsans_JYgI-acuK346`. Hệ thống tự tạo thư mục và file khi sang năm / tháng mới.
+Thư mục gốc: `1ykRU730AuS5PJSQuvPh-SMFDHQtmY-z-`. Hệ thống tự tạo thư mục và file khi sang năm / tháng mới.
 
 ```
 (thư mục gốc)/
@@ -126,7 +126,7 @@ Trả về `{ "ok": true, "data": ... }` hoặc `{ "ok": false, "error": "thông
    |---|---|
    | `GEMINI_API_KEY` | Khoá từ Google AI Studio |
    | `GEMINI_MODEL` (tuỳ chọn) | Mặc định `gemini-3.6-flash` |
-   | `DRIVE_FOLDER_ID` (tuỳ chọn) | Thư mục gốc, mặc định `10H3azrz0_xObAmQsans_JYgI-acuK346` |
+   | `DRIVE_FOLDER_ID` (tuỳ chọn) | Thư mục gốc, mặc định `1ykRU730AuS5PJSQuvPh-SMFDHQtmY-z-` |
 
 3. Đẩy code lần đầu từ máy:
    ```bash

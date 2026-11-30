@@ -20,7 +20,7 @@
 const DEFAULTS = {
   GEMINI_MODEL: 'gemini-3.6-flash',
   GEMINI_FALLBACK_MODEL: 'gemini-3.5-flash-lite',
-  DRIVE_FOLDER_ID: '10H3azrz0_xObAmQsans_JYgI-acuK346'
+  DRIVE_FOLDER_ID: '1ykRU730AuS5PJSQuvPh-SMFDHQtmY-z-'
 };
 
 const TZ = 'Asia/Ho_Chi_Minh';
@@ -2225,7 +2225,9 @@ function sheet_(ss, name, headers) {
 /** Tìm (hoặc tạo) thư mục con theo đường dẫn tính từ thư mục gốc. Ví dụ ['DU_LIEU','2026','11']. */
 function pathFolder_(names) {
   const cache = CacheService.getScriptCache();
-  const key = 'fd_' + names.join('/');
+  // khoá đệm gắn theo thư mục gốc: đổi DRIVE_FOLDER_ID là có hiệu lực ngay, không dùng lại thư mục cũ
+  const rootId = prop_('DRIVE_FOLDER_ID', DEFAULTS.DRIVE_FOLDER_ID);
+  const key = 'fd_' + rootId + '/' + names.join('/');
   const hit = cache.get(key);
   if (hit) {
     try {
@@ -2233,7 +2235,7 @@ function pathFolder_(names) {
       if (!f.isTrashed()) return f;
     } catch (e) { /* thư mục đã bị xoá: tìm lại bên dưới */ }
   }
-  let folder = DriveApp.getFolderById(prop_('DRIVE_FOLDER_ID', DEFAULTS.DRIVE_FOLDER_ID));
+  let folder = DriveApp.getFolderById(rootId);
   names.forEach(function (n) {
     let next = null;
     const it = folder.getFoldersByName(n);
