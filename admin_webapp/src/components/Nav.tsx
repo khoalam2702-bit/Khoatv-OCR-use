@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { signOut } from 'next-auth/react';
-import { Coins, Database, KeyRound, LogOut, ScanLine, ScanText, Sparkles, Users, type LucideIcon } from 'lucide-react';
+import { Building2, Database, KeyRound, LogOut, ScanLine, ScanText, Sparkles, Users, type LucideIcon } from 'lucide-react';
 
 /** Thanh menu dọc bên trái (màn hình nhỏ: xếp thành dải ngang phía trên). */
 export default function Nav({ name, role }: { name: string; role: 'ADMIN' | 'USER' }) {
@@ -24,7 +24,7 @@ export default function Nav({ name, role }: { name: string; role: 'ADMIN' | 'USE
         {item('/scan', 'Quét OCR', ScanLine)}
         {item('/records', 'Bản ghi', Database)}
         {role === 'ADMIN' && item('/users', 'Tài khoản', Users)}
-        {role === 'ADMIN' && item('/credits', 'Lượt quét', Coins)}
+        {item('/company', role === 'ADMIN' ? 'Công ty & khoá API' : 'Khoá API công ty', Building2)}
         {role === 'ADMIN' && item('/settings', 'Cài đặt AI', Sparkles)}
       </nav>
       <div className="mt-auto flex flex-wrap items-center gap-2 border-t pt-3 md:flex-col md:items-stretch">

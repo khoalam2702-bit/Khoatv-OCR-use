@@ -1,10 +1,13 @@
 // Thông báo hết hạn mức Gemini: backend gắn cuối lỗi "[[RETRY_AFTER:<giây>]]"; giao diện tách ra để đếm ngược.
 const MARK = /\s*\[\[RETRY_AFTER:(\d+)\]\]\s*$/;
 
-// "[[OWN_QUOTA]]": hết hạn mức khoá API riêng của đơn vị (không phải khoá chung).
+// "[[OWN_QUOTA]]": khoá API của công ty hết hạn mức / hết số dư / bị từ chối.
 const OWN = /\s*\[\[OWN_QUOTA\]\]/;
-// "[[OUT_OF_CREDIT]]": không đủ lượt quét.
+// "[[OUT_OF_CREDIT]]": không đủ lượt dùng thử.
 const NO_CREDIT = /\s*\[\[OUT_OF_CREDIT\]\]/;
+
+// "[[NO_COMPANY_KEY]]": công ty chưa khai khoá API.
+const NO_KEY = /\s*\[\[NO_COMPANY_KEY\]\]/;
 
 /** Tách dấu hiệu chờ khỏi thông báo lỗi. seconds = null nếu không phải lỗi hết hạn mức. */
 export function splitRetry(message) {
@@ -13,9 +16,11 @@ export function splitRetry(message) {
   if (m) s = s.replace(MARK, '');
   const ownQuota = OWN.test(s);
   const outOfCredit = NO_CREDIT.test(s);
-  const out = { text: s.replace(OWN, '').replace(NO_CREDIT, ''), seconds: m ? Number(m[1]) : null };
+  const noKey = NO_KEY.test(s);
+  const out = { text: s.replace(OWN, '').replace(NO_CREDIT, '').replace(NO_KEY, ''), seconds: m ? Number(m[1]) : null };
   if (ownQuota) out.ownQuota = true;
   if (outOfCredit) out.outOfCredit = true;
+  if (noKey) out.noCompanyKey = true;
   return out;
 }
 

@@ -4,6 +4,7 @@ import { useSession } from 'next-auth/react';
 import { api, errMsg } from '@/lib/api';
 import { PageTitle } from '@/components/ui';
 import { Sparkles } from 'lucide-react';
+import TrialSettings from './TrialSettings';
 
 interface Slot { set: boolean; hint: string; waitSec?: number }
 interface AiConfig { model: string; defaultModel: string; tier: '' | 'free' | 'paid'; main: Slot; backup: Slot; backups?: Slot[]; tested?: string[] }
@@ -54,9 +55,9 @@ export default function SettingsPage() {
     <div className="space-y-8">
     <div className="max-w-2xl space-y-4">
       <PageTitle icon={Sparkles} title="Cài đặt AI (Gemini)" />
-      <div className="rounded-lg border bg-sky-50 p-3 text-sm text-sky-900">
-        <p className="font-medium">Gói Google AI Pro / Ultra (đăng ký ở ứng dụng Gemini) không áp dụng cho khoá API.</p>
-        <p className="mt-1">Muốn quét nhiều và ổn định: tạo khoá ở Google AI Studio (aistudio.google.com/apikey), gắn tài khoản thanh toán (Cloud Billing) cho project của khoá, rồi dán vào ô &quot;Khoá chính&quot; bên dưới. Khoá chỉ lưu trên máy chủ Apps Script, không hiện lại trên giao diện.</p>
+      <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+        <p className="font-medium">Các khoá ở đây là của FAST: chỉ dùng cho quét dùng thử (không đăng nhập) và tài khoản ADMIN. Hãy khai khoá miễn phí.</p>
+        <p className="mt-1">Với khoá miễn phí, Google được dùng dữ liệu gửi lên để cải thiện sản phẩm và có thể có người đọc: chỉ dùng thử bằng dữ liệu mẫu. Công ty khách dùng khoá riêng khai ở mục &quot;Công ty &amp; khoá API&quot;, không bao giờ mượn khoá ở đây.</p>
       </div>
       <form onSubmit={save} className="space-y-3 rounded-lg border bg-white p-4">
         <div className="grid grid-cols-2 gap-3 text-sm">
@@ -66,7 +67,7 @@ export default function SettingsPage() {
           ))}
         </div>
         <p className="rounded bg-slate-50 p-2 text-xs text-slate-600">Thứ tự dùng: khoá chính, khi hết hạn mức (hoặc bị từ chối, lỗi máy chủ) thì lần lượt dự phòng 1, 2, 3, 4. Mỗi khoá nên tạo ở một dự án Google khác nhau để hạn mức độc lập. Ô để trống = giữ nguyên khoá đang lưu.</p>
-        <label className="block text-sm">Khoá chính (trả phí) — để trống nếu không đổi
+        <label className="block text-sm">Khoá chính — để trống nếu không đổi
           <input type="password" autoComplete="new-password" spellCheck={false} className="mt-1 w-full rounded border px-2 py-1.5 font-mono" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={cfg?.main.set ? `Đang dùng ${cfg.main.hint}, để trống nếu không đổi` : 'AIza...'} />
         </label>
         {[0, 1, 2, 3].map((i) => (
@@ -106,6 +107,7 @@ export default function SettingsPage() {
           ))}
         </ul>
       )}
+      <TrialSettings />
     </div>
     </div>
   );

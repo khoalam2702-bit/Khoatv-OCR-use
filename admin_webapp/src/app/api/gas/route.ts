@@ -8,10 +8,10 @@ export const maxDuration = 60;
 /** Hành động cần phiên đăng nhập: token Apps Script được thêm vào đầu danh sách tham số ở phía server. */
 const AUTHED = new Set([
   'getMe', 'changeMyPassword', 'createWebHandoff', 'listRecords', 'getRawFile', 'updateRecord', 'deleteRecord', 'updateSyncStatus', 'logExport',
-  'listUsers', 'createUser', 'updateUser', 'resetUserPassword', 'deleteUser', 'setUserAiKey',
+  'listUsers', 'createUser', 'updateUser', 'resetUserPassword', 'deleteUser',
+  'myCompany', 'setCompanyKey', 'listCompanies', 'saveCompany', 'deleteCompany',
   'getAiConfig', 'setAiConfig', 'testAiConfig',
-  'getAnonConfig', 'setAnonConfig',
-  'myCredit', 'creditAdmin', 'creditSaveSettings', 'creditSaveTiers', 'creditTopup', 'creditOrder', 'creditAdjust', 'creditTransfer', 'creditReject', 'creditHistory', 'creditReport'
+  'getAnonConfig', 'setAnonConfig'
 ]);
 /** Không cần phiên (cấu hình công khai, quên mật khẩu). */
 const PUBLIC = new Set(['getAppConfig', 'requestPasswordReset', 'resetPasswordWithCode']);

@@ -75,7 +75,7 @@ Cài thử: `chrome://extensions` → bật Developer mode → Load unpacked →
 - **Đăng nhập FBO đã lưu** theo từng địa chỉ (Cài đặt, mục 3): nút "Đăng nhập FBO" ở Side Panel điền Công ty, Tên, Đơn vị, Mật khẩu và bấm Nhận ở tab hiện tại.
 - Địa chỉ FBO trong cấu hình chỉ cần cấp quyền một lần (banner "Cấp quyền FBO" ở Side Panel).
 
-**Không cần tài khoản OCR.** Màn hình đầu của Side Panel có nút "Dùng không cần tài khoản": quét qua action `scanAnonymous` (không token), **không** lưu Drive/Sheets/Web Admin, kết quả chỉ giữ ở `chrome.storage.session` (đóng trình duyệt là mất). Chế độ này không có bước Lưu: nút "Điền vào FBO" hiện ngay, không hỏi lưu. Lượt dùng thử tính theo thiết bị (mã là UUID extension tự sinh), hết thì tự cấp lại sau 48 giờ; khai báo ở Web Admin → Lượt quét (Script Properties `ANON_DAILY_LIMIT` = lượt mỗi thiết bị, `ANON_GLOBAL_DAILY` = trần chung số lần quét dùng thử mỗi ngày, mặc định 500; nhập 0 để tắt). Chi tiết ở mục "Lượt quét".
+**Không cần tài khoản OCR.** Màn hình đầu của Side Panel có nút "Dùng không cần tài khoản": quét qua action `scanAnonymous` (không token), **không** lưu Drive/Sheets/Web Admin, kết quả chỉ giữ ở `chrome.storage.session` (đóng trình duyệt là mất). Chế độ này không có bước Lưu: nút "Điền vào FBO" hiện ngay, không hỏi lưu. Lượt dùng thử tính theo thiết bị (mã là UUID extension tự sinh), hết thì tự cấp lại sau 48 giờ; khai báo ở Web Admin → Cài đặt AI → Dùng thử (Script Properties `ANON_DAILY_LIMIT` = lượt mỗi thiết bị, `ANON_GLOBAL_DAILY` = trần chung số lần quét dùng thử mỗi ngày, mặc định 500; nhập 0 để tắt). Chi tiết ở mục "Công ty khách, khoá API và dùng thử".
 
 Kiểm thử: `cd extension_chrome && npm ci && npm test`.
 
@@ -254,15 +254,13 @@ Kết quả quét (kể cả ảnh chân dung và danh sách công việc) đư�
 #### Chuyên ngành (CV nhân viên)
 Chuyên ngành trên CV được đối chiếu với danh mục chuyên ngành của FBO (`presets/dm/chuyen-nganh.json`, dạng `[["mã","tên"],...]`) để điền mã vào ô `ma_cn`: trùng tên > tên danh mục nằm trong chuyên ngành trên CV > giống từ >= 70%; không khớp thì dùng mã `99` (KHÁC). Danh mục này chép từ site demo; khách hàng khác có danh mục riêng thì thay file này bằng danh mục của họ (mã sai sẽ điền nhầm chuyên ngành).
 
-## Lượt quét (bán theo gói)
+## Công ty khách, khoá API và dùng thử
 
-- Mỗi tài khoản OCR được tặng 100 lượt (một lần, không hết hạn); ADMIN không giới hạn. CV tính 2 lượt, loại khác 1 lượt; chỉ đọc QR CCCD không tính.
-- Extension chỉ trừ lượt khi điền được ít nhất một ô lên FBO. Quét trên web và loại chưa có form FBO trừ khi quét xong. Quét lỗi không trừ.
-- Không đăng nhập: lượt dùng thử theo thiết bị, hết thì tự cấp lại sau 48 giờ; có nút "Đề nghị gia hạn số lượt" (tên công ty, số điện thoại).
-- Web Admin > Lượt quét: bậc thang số tiền / số lượt, gia hạn (đã thu / chờ thanh toán), điều chỉnh, chuyển lượt, danh sách cần gia hạn, cài đặt.
-- Dữ liệu nằm trong file `OCR_USERS`: các sheet `LUOT_VI`, `LUOT_NHATKY`, `LUOT_DOT`, `LUOT_DENGHI` (tự tạo). Không sửa tay.
-- Khoá dùng thử: chọn khoá chung (trả phí) hoặc khoá miễn phí riêng (Script Property `GEMINI_TRIAL_KEY`, khai ở Cài đặt lượt), áp cho máy không đăng nhập và tài khoản chưa mua đợt nào.
-- Máy đã đăng nhập tài khoản OCR (không phải ADMIN) không còn dùng thử; có công tắc ở Cài đặt lượt.
-- Token mỗi lần gọi Gemini được cộng dồn theo ngày ở sheet `LUOT_TOKEN`; Web Admin có mục Khách hàng và Doanh thu - chi phí (chi phí là ước tính theo đơn giá khai báo).
+FAST không thu tiền qua hệ thống. Công ty khách tự mua khoá Gemini API và trả phí trực tiếp cho Google.
+
+- Web Admin > Công ty & khoá API: ADMIN lập công ty, gán tối đa 3 tài khoản. Một trong các tài khoản đó (Extension hoặc Web Admin) khai khoá một lần, cả công ty dùng chung; có thêm 1 khoá dự phòng. Phải xác nhận khoá thuộc dự án đã bật thanh toán (hệ thống không tự kiểm tra được).
+- Khoá nằm ở Script Properties (`CO_KEY_<mã>`, `CO_KEY2_<mã>`), không lưu trên máy khách, chỉ hiển thị 4 ký tự cuối. Khoá lỗi (402, 429, 403) chỉ chuyển sang khoá dự phòng của chính công ty, không bao giờ dùng khoá FAST.
+- Người đăng nhập không tính lượt. Tài khoản chưa gán công ty hoặc công ty chưa khai khoá thì không quét được. ADMIN dùng khoá FAST.
+- Dùng thử (không đăng nhập): dùng khoá khai ở Cài đặt AI (nên là khoá miễn phí, chỉ quét dữ liệu mẫu). Lượt theo thiết bị, CV 2 lượt, loại khác 1; extension chỉ trừ khi điền được lên FBO; hết thì cấp lại sau 48 giờ. Cài ở Web Admin > Cài đặt AI > Dùng thử.
+- Sheet trong `OCR_USERS`: `CONG_TY`, `LUOT_VI`, `LUOT_NHATKY`, `LUOT_TOKEN` (tự tạo, không sửa tay). Sheet cũ `LUOT_DOT`, `LUOT_DENGHI` không còn dùng, dữ liệu vẫn giữ nguyên. Script Properties cũ `USER_GEMINI_KEY_*`, `GEMINI_TRIAL_KEY`, `CREDIT_TIERS` không còn dùng.
 - Trang Quét trong Web Admin dùng mã đăng nhập một lần (`createWebHandoff` / `redeemWebHandoff`, 90 giây) nên không phải đăng nhập lần hai.
-- Chưa lưu bậc thang lần nào thì dùng 6 bậc đề xuất trong `DEFAULT_TIERS`.

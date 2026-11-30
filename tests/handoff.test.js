@@ -17,10 +17,4 @@ assert.strictEqual(f('redeemWebHandoff')('x'), null);
 const r = f('redeemWebHandoff')(code);
 assert.strictEqual(r.me.username, 'an'); assert.match(r.token, /^[a-f0-9]{64}$/);
 assert.strictEqual(f('redeemWebHandoff')(code), null); // chỉ dùng một lần
-// bậc thang: chưa lưu thì có 6 bậc đề xuất, đơn giá giảm dần
-const tiers = f('creditTiers_')();
-assert.strictEqual(tiers.length, 6);
-const unit = Array.from(tiers, t => t.amount / t.credits);
-assert.deepStrictEqual(unit, [...unit].sort((a, b) => b - a));
-assert.ok(Array.from(tiers).every(t => /^[A-Za-z0-9-]{4,40}$/.test(t.id)));
 console.log('handoff OK');
