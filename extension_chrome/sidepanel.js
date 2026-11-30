@@ -82,7 +82,7 @@ async function api(action, args, retried, opts) {
 async function logout(message, keepPassword) {
   try { if (state.auth) await call('logout', [state.auth.token]); } catch { /* bỏ qua */ }
   state.auth = null; state.credit = null; state.company = null; await setAuth(null);
-  $('btn-inspect').hidden = true; $('inspect-box').hidden = true;
+  $('btn-inspect').hidden = true; $('inspect-box').hidden = true; $('inspect-run').hidden = true;
   if (!keepPassword) await forgetOcrPassword();
   $('who').textContent = ''; $('btn-fbo-login').hidden = true;
   await showLogin(message);
@@ -109,7 +109,7 @@ async function renderAnonOption() {
 
 /** Vào chế độ không cần tài khoản: không có phiên đăng nhập. */
 async function enterAnon(keepDraft) {
-  state.anon = true; state.auth = null; state.credit = null; state.company = null; $('co-key').hidden = true;
+  state.anon = true; state.auth = null; state.credit = null; state.company = null; $('co-key').hidden = true; $('inspect-box').hidden = true; $('inspect-run').hidden = true;
   await setAnonMode(true);
   $('who').textContent = ''; $('who').title = '';
   $('btn-inspect').hidden = true; $('btn-fbo-login').hidden = false;
@@ -808,18 +808,38 @@ async function doFill() {
 /* ---------- Dò form: liệt kê ô của tab đang xem, tự sao chép để dán cho người lập ánh xạ ---------- */
 async function doInspect() {
   msg('');
-  const b = $('btn-inspect'); b.disabled = true;
+  const b = $('btn-inspect'), run = $('inspect-run'), bar = $('inspect-progress'), info = $('inspect-text'), box = $('inspect-box');
+  b.disabled = true; box.hidden = true; run.hidden = false; bar.hidden = false;
+  // Trình duyệt chỉ trả kết quả một lần khi dò xong, nên % trong lúc chạy là ước lượng theo thời gian
+  const t0 = Date.now();
+  const tick = () => {
+    const ms = Date.now() - t0, pct = Math.min(95, Math.round(100 * (1 - Math.exp(-ms / 1500))));
+    bar.value = pct; info.textContent = 'Đang dò form... ' + pct + '% (' + Math.floor(ms / 1000) + ' giây)';
+  };
+  tick();
+  const timer = setInterval(tick, 150);
   try {
     const frames = await inspectFormTab();
+    clearInterval(timer);
     const text = formatInspect(frames), n = countControls(frames);
-    $('inspect-out').value = text; $('inspect-box').hidden = !n;
-    if (!n) { msg('Không thấy ô nhập nào ở tab đang xem. Mở form FBO ở tab này rồi bấm Dò form lại.'); return; }
+    $('inspect-out').value = text;
+    if (!n) { run.hidden = true; msg('Không thấy ô nhập nào ở tab đang xem. Mở form FBO ở tab này rồi bấm Dò form lại.'); return; }
     let copied = true;
     try { await navigator.clipboard.writeText(text); } catch (e) { copied = false; }
-    msg('Đã dò ' + n + ' ô của form' + (copied ? ' và sao chép vào bộ nhớ tạm. Dán (Ctrl+V) cho Claude.' : '. Chưa tự sao chép được: mở "Kết quả dò form", chọn hết rồi sao chép.'), 'info');
-  } catch (e) { msg(e.message); }
-  finally { b.disabled = false; }
+    bar.value = 100;
+    info.textContent = 'Dò xong 100%: ' + n + ' ô. Kết quả nằm ở khung ngay bên dưới' + (copied ? ', đã sao chép sẵn: dán bằng Ctrl+V.' : '. Chưa tự sao chép được: bấm "Sao chép kết quả".');
+    $('inspect-summary').textContent = 'Kết quả dò form (' + n + ' ô)';
+    box.hidden = false; box.open = true;
+    window.scrollTo(0, 0);
+  } catch (e) { run.hidden = true; msg(e.message); }
+  finally { clearInterval(timer); b.disabled = false; }
 }
+async function copyInspect() {
+  const out = $('inspect-out');
+  try { await navigator.clipboard.writeText(out.value); } catch (e) { out.select(); document.execCommand('copy'); }
+  $('inspect-text').textContent = 'Đã sao chép kết quả.';
+}
+$('btn-inspect-copy').onclick = copyInspect;
 $('btn-inspect').onclick = doInspect;
 
 /* ---------- Quyền FBO và đăng nhập FBO ---------- */

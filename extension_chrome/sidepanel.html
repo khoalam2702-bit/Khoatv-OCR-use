@@ -16,7 +16,8 @@
     <button id="btn-logout" class="link" hidden>Đăng xuất OCR</button>
   </header>
   <div id="msg" class="msg" hidden></div>
-  <details id="inspect-box" hidden><summary>Kết quả dò form (đã sao chép; bấm để xem)</summary><textarea id="inspect-out" readonly rows="10" style="width:100%"></textarea></details>
+  <div id="inspect-run" class="msg info" role="status" hidden><div id="inspect-text"></div><progress id="inspect-progress" class="fillbar" max="100" value="0"></progress></div>
+  <details id="inspect-box" class="inspect-box" hidden><summary id="inspect-summary">Kết quả dò form</summary><textarea id="inspect-out" readonly rows="10" style="width:100%"></textarea><button id="btn-inspect-copy" type="button">Sao chép kết quả</button></details>
   <div id="quota-bar" class="msg warn" role="status" hidden></div>
   <div id="credit-bar" class="credit" role="status" hidden>
     <div id="credit-line"></div>
