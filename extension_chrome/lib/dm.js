@@ -200,6 +200,19 @@ export function lookupNationality(dm, text) {
   return (hits.find((x) => !/^Q/.test(x.ma)) || hits[0]).ma;
 }
 
+/**
+ * Nơi cấp CCCD -> mã danh mục "Nơi cấp" trên FBO (BCA, C06, C72). Không nhận ra (ví dụ CMND do công an tỉnh cấp) thì để trống.
+ * Xét tên Cục trước "Bộ Công an" vì trên thẻ hai cụm có thể đi cùng nhau.
+ */
+export function lookupCccdIssuer(text) {
+  const t = String(text == null ? '' : text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (!t) return '';
+  if (/\bc72\b|cu tru|dan cu|dkql|dlqg/.test(t)) return 'C72';
+  if (/\bc06\b|hanh chinh|trat tu xa hoi|qlhc|ttxh/.test(t)) return 'C06';
+  if (/\bbca\b|bo cong an|ministry of public security/.test(t)) return 'BCA';
+  return '';
+}
+
 // Địa chỉ trên FBO gồm 3 ô riêng: số nhà/tổ (chữ) + tỉnh/thành (mã) + phường/xã (mã). Mỗi loại tài liệu khai báo các địa chỉ cần tách.
 // Riêng Nơi sinh chỉ có một ô chữ gom cả 3 nên không tách.
 const ADDR = {
@@ -217,6 +230,7 @@ export const DERIVED_LABELS = {
   ct_don_vi: 'Đơn vị', ct_vi_tri: 'Vị trí công việc', ct_tu_ngay: 'Từ ngày', ct_den_ngay: 'Đến ngày', ct_so_nam: 'Năm công tác', ct_ghi_chu: 'Ghi chú',
   ma_pt: 'Mã người phụ thuộc', loai_giay_to: 'Loại giấy tờ', loai_qh: 'Loại quan hệ', ngay_hl_tu: 'Hiệu lực từ ngày',
   que_quan_tinh_ma: 'Quê quán - Tỉnh/thành', que_quan_xa_ma: 'Quê quán - Phường/xã',
+  cccd_noi_cap_ma: 'Nơi cấp CCCD (mã danh mục)',
   noi_cap_ma: 'Nơi cấp (mã quốc tịch)', noi_cap_visa_ma: 'Nơi cấp thị thực (mã quốc tịch)'
 };
 
@@ -243,6 +257,7 @@ export function enrichData(docType, data, dm, ctx) {
     if (yr(out.tu_nam)) out.ngay_hoc_tu = '01/09/' + yr(out.tu_nam);
     if (yr(out.den_nam)) out.ngay_hoc_den = '01/09/' + yr(out.den_nam);
   }
+  if (docType === 'CCCD') { const ma = lookupCccdIssuer(out.noi_cap); if (ma) out.cccd_noi_cap_ma = ma; }
   if (!dm) return out;
   if (docType === 'CV_NHANVIEN') { const mj = lookupMajor(out.chuyen_nganh, dm); if (mj) out.chuyen_nganh_ma = mj.ma; }
   if (docType === 'CV_NHANVIEN') { // form nhân viên chỉ có ô ngày đầy đủ cho thời gian học: không bịa ngày/tháng, đưa khoảng năm vào Ghi chú
