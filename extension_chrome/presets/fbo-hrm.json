@@ -37,6 +37,7 @@
       "format": "date"
     },
     "noi_sinh": "[id$=\"_dirExtender_form_noi_sinh\"]",
+    "cccd_noi_cap_ma": "[id$=\"_dirExtender_form_cmnd_noi_cap\"]",
     "loai_giay_to": {
       "selector": "[id$=\"_dirExtender_form_ma_loai_gt\"]",
       "fixed": "02"
@@ -86,6 +87,7 @@
       "format": "date"
     },
     "noi_sinh": "[id$=\"_dirExtender_form_noi_sinh\"]",
+    "cccd_noi_cap_ma": "[id$=\"_dirExtender_form_cmnd_noi_cap\"]",
     "loai_giay_to": {
       "selector": "[id$=\"_dirExtender_form_ma_loai_gt\"]",
       "fixed": "02"
