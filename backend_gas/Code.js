@@ -11,7 +11,6 @@
  *   DRIVE_FOLDER_ID   (tuỳ chọn) Thư mục gốc trên Drive, mặc định như bên dưới
  *
  * Cấu trúc trong thư mục gốc (hệ thống tự tạo khi cần):
- *   ANH_GOC/2026/RAW_CCCD_20261112_083000_ab12cd.jpg      tệp gốc đối soát, chia theo năm
  *   DU_LIEU/2026/11/OCR_2026_11                           file Google Sheets của tháng, mỗi loại tài liệu 1 sheet
  *   OCR_USERS                                             file Google Sheets: sheet USERS (tài khoản, phân quyền) và NHAT_KY (nhật ký)
  *
@@ -25,7 +24,7 @@ const DEFAULTS = {
 };
 
 const TZ = 'Asia/Ho_Chi_Minh';
-const DIRS = { RAW: 'ANH_GOC', DATA: 'DU_LIEU', USERS_BOOK: 'OCR_USERS', BOOK_PREFIX: 'OCR_' };
+const DIRS = { DATA: 'DU_LIEU', USERS_BOOK: 'OCR_USERS', BOOK_PREFIX: 'OCR_' };
 
 const LIMITS = {
   MAX_FILE_BYTES: 14 * 1024 * 1024,   // mỗi tệp, sau khi giải mã base64
@@ -930,7 +929,7 @@ function canViewAll_(me) {
 /* ============================ BƯỚC 1: QUÉT ============================ */
 
 /**
- * Lưu các tệp gốc vào Drive rồi gọi Gemini MỘT lần cho cả bộ tệp (ví dụ CCCD 2 mặt = 2 ảnh, 1 bản ghi).
+ * Gọi Gemini MỘT lần cho cả bộ tệp (ví dụ CCCD 2 mặt = 2 ảnh, 1 bản ghi).
  * CHƯA ghi Google Sheets: người dùng xem và sửa kết quả trên giao diện, sau đó mới gọi saveRecord.
  * payload = { docType, files: [{ mimeType, base64 }, ...] }  (tối đa LIMITS.MAX_FILES tệp)
  */
@@ -944,7 +943,7 @@ function scanDocument(token, payload) {
 
 /**
  * Lõi quét dùng chung cho tài khoản đăng nhập và quét không cần tài khoản (anon = true).
- * anon: KHÔNG lưu tệp gốc lên Drive và không ghi Sheets; chỉ gọi Gemini rồi trả kết quả (fileIds = []).
+ * Không lưu tệp gốc. anon: không ghi Sheets (fileIds = []).
  */
 /**
  * CV nhân viên / ứng viên: CV không ghi giới tính thì lấy theo tên đệm (Thị = Nữ, Văn = Nam), rồi tới phỏng đoán của AI;
@@ -981,6 +980,16 @@ function fillCvPersonal_(docType, data) {
   return data;
 }
 
+/** Mã lượt quét: 'r' + 32 ký tự ngẫu nhiên + 32 ký tự chữ ký theo tài khoản; thay cho mã tệp Drive trước đây. */
+function scanSign_(username, nonce) { return hash_(creditSecret_() + '|rec|' + username + '|' + nonce); }
+function newScanId_(username) {
+  const nonce = (Utilities.getUuid() + Utilities.getUuid()).replace(/[^A-Za-z0-9]/g, '').slice(0, 32);
+  return 'r' + nonce + scanSign_(username, nonce);
+}
+function ownsScanId_(username, id) {
+  return /^r[A-Za-z0-9_-]{64}$/.test(id) && id.slice(33) === scanSign_(username, id.slice(1, 33));
+}
+
 function scanCore_(me, payload, anon, ai) {
   const started = Date.now();
   payload = payload || {};
@@ -1008,29 +1017,15 @@ function scanCore_(me, payload, anon, ai) {
   USER_AI_ = ai || null;
   USAGE_ = [];
 
-  const blobs = items.map(function (it) {
-    try { return Utilities.base64Decode(it.b64); } catch (e) { throw new Error('Dữ liệu tệp không hợp lệ.'); }
+  items.forEach(function (it) {
+    try { Utilities.base64Decode(it.b64); } catch (e) { throw new Error('Dữ liệu tệp không hợp lệ.'); }
   });
 
-  const tDrive = Date.now();
-  let fileIds = [];
-  if (!anon) {
-    const now = new Date();
-    const stamp = Utilities.formatDate(now, TZ, 'yyyyMMdd_HHmmss') + '_' + Utilities.getUuid().slice(0, 6);
-    const lock = LockService.getScriptLock();
-    lock.waitLock(20000);
-    let folder;
-    try { folder = pathFolder_([DIRS.RAW, Utilities.formatDate(now, TZ, 'yyyy')]); } finally { lock.releaseLock(); }
-    fileIds = items.map(function (it, i) {
-      const name = 'RAW_' + payload.docType + '_' + stamp + (items.length > 1 ? '_' + (i + 1) : '') + '.' + it.ext;
-      const file = folder.createFile(Utilities.newBlob(blobs[i], it.mimeType, name));
-      file.setDescription('Quét bởi ' + me.username);
-      return file.getId();
-    });
-  }
+  // Không lưu ảnh / PDF gốc lên Drive. Lượt quét của người đăng nhập chỉ nhận một mã có chữ ký để lưu bản ghi.
+  const fileIds = anon ? [] : [newScanId_(me.username)];
 
   const tAi = Date.now();
-  // skipAi: extension đã đọc được mã QR trên CCCD và người dùng chọn chế độ nhanh: chỉ lưu tệp gốc, không gọi Gemini.
+  // skipAi: extension đã đọc được mã QR trên CCCD và người dùng chọn chế độ nhanh: không gọi Gemini.
   const skipAi = payload.skipAi === true && payload.docType === 'CCCD';
   let data, tFix;
   let failed = null;
@@ -1048,12 +1043,12 @@ function scanCore_(me, payload, anon, ai) {
     logTokens_(anon ? 'd:' + me.username.replace(/^anon_/, '') : 'u:' + me.username, USAGE_, ai ? 'rieng' : anon ? 'thu_free' : 'chung');
   }
   const fixMs = Date.now() - tFix;
-  console.log('scanDocument ' + payload.docType + ': tổng ' + (Date.now() - started) + 'ms, chuẩn bị+Drive ' + (tAi - tDrive) + 'ms, Gemini ' + (tFix - tAi) + 'ms, đọc lại dấu ' + fixMs + 'ms, ' + (skipAi ? '[chỉ QR, không gọi Gemini] ' : '') + items.length + ' tệp, ' + Math.round(total / 1024) + 'KB');
+  console.log('scanDocument ' + payload.docType + ': tổng ' + (Date.now() - started) + 'ms, Gemini ' + (tFix - tAi) + 'ms, đọc lại dấu ' + fixMs + 'ms, ' + (skipAi ? '[chỉ QR, không gọi Gemini] ' : '') + items.length + ' tệp, ' + Math.round(total / 1024) + 'KB');
   fillCvPersonal_(payload.docType, data);
   if (payload.docType === 'CAN_DIEN_TU') fixScaleReading_(data);
   if (payload.docType === 'BIEN_SO_XE') fixPlateReading_(data);
   if (type.fields.some(function (f) { return f.k === 'ten_tinh_thanh'; })) data.ten_tinh_thanh = plateProvince_(data.ma_tinh_thanh, data.bien_so_day_du) || null;
-  const timing = { driveMs: tAi - tDrive, aiMs: tFix - tAi, calls: FETCH_STATS_.calls, retries: FETCH_STATS_.retries, waitMs: FETCH_STATS_.waitMs, codes: FETCH_STATS_.codes.slice(0, 8) };
+  const timing = { aiMs: tFix - tAi, calls: FETCH_STATS_.calls, retries: FETCH_STATS_.retries, waitMs: FETCH_STATS_.waitMs, codes: FETCH_STATS_.codes.slice(0, 8) };
   console.log('scanDocument timing ' + JSON.stringify(timing));
   return { data: data, fileIds: fileIds, ms: Date.now() - started, timing: timing, fallbackModel: FALLBACK_USED_ };
 }
@@ -1870,23 +1865,14 @@ function saveRecord(token, docType, data, fileIds, meta) {
   if (!me.perms.perm_add) throw new Error('Tài khoản của bạn không có quyền thêm bản ghi.');
   const type = checkType_(docType);
   const ids = (Array.isArray(fileIds) ? fileIds : [fileIds]).map(String);
-  if (!ids.length || ids.length > LIMITS.MAX_FILES || ids.some(function (id) { return !/^[A-Za-z0-9_-]{20,80}$/.test(id); })) {
-    throw new Error('Thiếu tệp gốc đối soát. Hãy quét lại.');
-  }
-  // Chỉ nhận các tệp chính người này vừa quét (do scanDocument tạo), không cho gắn tệp Drive tuỳ ý vào bản ghi
-  ids.forEach(function (id) {
-    let f = null;
-    try { f = DriveApp.getFileById(id); } catch (e) { f = null; }
-    if (!f || f.isTrashed() || f.getName().indexOf('RAW_') !== 0 || f.getDescription() !== 'Quét bởi ' + me.username) {
-      throw new Error('Tệp gốc không hợp lệ hoặc không phải do bạn quét. Hãy quét lại.');
-    }
-  });
-  const fileId = ids[0]; // tệp đầu tiên là mã định danh của bản ghi; mọi tệp được ghi trong raw_file_url (mỗi dòng một link)
+  // Chỉ nhận mã của lượt quét do chính người này vừa chạy (scanDocument cấp, có chữ ký)
+  if (ids.length !== 1 || !ownsScanId_(me.username, ids[0])) throw new Error('Mã lượt quét không hợp lệ. Hãy quét lại.');
+  const fileId = ids[0]; // mã định danh của bản ghi (cột raw_file_id)
   const record = buildRecord_(type, data);
 
   record.scan_timestamp = new Date();
   record.document_type = docType;
-  record.raw_file_url = ids.map(function (id) { return 'https://drive.google.com/file/d/' + id + '/view'; }).join('\n');
+  record.raw_file_url = ''; // không lưu ảnh gốc
   record.raw_file_id = fileId;
   record.scanned_by = me.username;
   // meta.source do cổng doPost gán (WEB_APP / EXTENSION); gọi từ giao diện GAS cũ qua google.script.run không có meta -> WEB_APP
@@ -1927,6 +1913,9 @@ function saveRecord(token, docType, data, fileIds, meta) {
       const oldStatus = String(sh.getRange(row, statusIdx + 1).getDisplayValue());
       if (oldSource) values[sourceIdx] = oldSource;
       if (oldStatus) values[statusIdx] = oldStatus;
+      // Bản ghi cũ còn link ảnh gốc thì giữ lại
+      const urlIdx = headers.indexOf('raw_file_url');
+      values[urlIdx] = String(sh.getRange(row, urlIdx + 1).getDisplayValue());
     } else {
       row = last + 1;
       if (row > sh.getMaxRows()) sh.insertRowAfter(sh.getMaxRows());
@@ -2052,7 +2041,7 @@ function getRawFile(token, docType, period, fileId) {
   const re = /file\/d\/([A-Za-z0-9_-]{20,80})/g;
   let m;
   while ((m = re.exec(urls)) !== null && ids.length < LIMITS.MAX_FILES) ids.push(m[1]);
-  if (!ids.length) ids.push(fileId);
+  if (!ids.length) throw new Error('Bản ghi này không lưu ảnh gốc.');
 
   let total = 0, firstErr = null;
   const files = ids.map(function (id, i) {
@@ -2117,7 +2106,7 @@ function updateRecord(token, docType, period, fileId, data) {
   return true;
 }
 
-/** Xoá dòng dữ liệu của bản ghi. Tệp ảnh gốc trên Drive được giữ lại để đối soát. */
+/** Xoá dòng dữ liệu của bản ghi. */
 function deleteRecord(token, docType, period, fileId) {
   const me = auth_(token);
   const type = checkType_(docType);
@@ -2697,8 +2686,7 @@ function fetchRetry_(url, options, failover) {
 }
 
 /**
- * Chạy thủ công 1 lần trong trình soạn thảo: cấp quyền, tạo thư mục ảnh của năm nay,
- * file dữ liệu của tháng này và file OCR_USERS. Chạy lại bao nhiêu lần cũng an toàn.
+ * Chạy thủ công 1 lần trong trình soạn thảo: cấp quyền, tạo file dữ liệu của tháng này và file OCR_USERS. Chạy lại bao nhiêu lần cũng an toàn.
  */
 function setup() {
   prop_('GEMINI_API_KEY');
@@ -2706,12 +2694,10 @@ function setup() {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const raw = pathFolder_([DIRS.RAW, Utilities.formatDate(now, TZ, 'yyyy')]);
     const data = monthBook_(now);
     const users = usersBook_();
     migrateUsers_(users);
     console.log('Thư mục gốc: ' + pathFolder_([]).getName() +
-      '\nThư mục ảnh năm nay: ' + raw.getName() +
       '\nFile dữ liệu tháng này: ' + data.getUrl() +
       '\nFile tài khoản: ' + users.getUrl() +
       '\nModel Gemini: ' + prop_('GEMINI_MODEL', DEFAULTS.GEMINI_MODEL) +

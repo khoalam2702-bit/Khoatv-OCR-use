@@ -6,7 +6,7 @@ Web App quét và bóc tách 13 loại tài liệu (CCCD, hộ chiếu, GPLX, gi
 
 1. Người dùng đăng nhập bằng tài khoản do ADMIN tạo (lưu trong file `OCR_USERS`).
 2. Chọn loại tài liệu, chụp ảnh / tải ảnh / tải PDF. Ảnh được thu về tối đa 2000px và nén JPEG chất lượng 0.92 ngay trên trình duyệt.
-3. `scanDocument`: lưu tệp gốc vào `ANH_GOC/<năm>`, gọi Gemini với JSON Schema, trả kết quả về màn hình.
+3. `scanDocument`: gọi Gemini (không lưu ảnh / PDF gốc) với JSON Schema, trả kết quả về màn hình.
 4. Người dùng **kiểm tra và sửa** kết quả (AI có thể đọc sai).
 5. `saveRecord`: ghi vào sheet của loại tài liệu trong file của tháng hiện tại. Trùng khoá nghiệp vụ (số CCCD, mã đơn hàng...) thì ghi đè dòng cũ.
 
@@ -16,7 +16,7 @@ Thư mục gốc: `10H3azrz0_xObAmQsans_JYgI-acuK346`. Hệ thống tự tạo t
 
 ```
 (thư mục gốc)/
-├── ANH_GOC/
+├── ANH_GOC/   (chỉ còn ảnh của bản ghi cũ)
 │   └── 2026/                     tệp ảnh, PDF gốc đối soát của cả năm
 │       └── RAW_CCCD_20261112_083000_ab12cd.jpg
 ├── DU_LIEU/
@@ -142,7 +142,7 @@ Trả về `{ "ok": true, "data": ... }` hoặc `{ "ok": false, "error": "thông
 
 - Tab **Quét tài liệu** gom mọi thứ trên một màn hình: bên trái chọn loại tài liệu và thêm tệp, bên phải hiện ngay kết quả để kiểm tra, sửa và lưu (điện thoại thì xếp dọc, tự cuộn tới kết quả).
 - Một tài liệu có thể có tối đa 6 tệp (ví dụ CCCD 2 mặt = 2 ảnh): chụp liên tiếp (camera giữ mở đến khi bấm Xong) hoặc chọn nhiều ảnh / PDF một lượt. Tất cả được gửi cho Gemini **trong một lần gọi** và gộp thành **một bản ghi**. Mỗi tệp tối đa 14 MB, tổng tối đa 24 MB.
-- Mọi tệp được lưu trong `ANH_GOC/<năm>`; `raw_file_id` là mã của tệp đầu tiên, cột `raw_file_url` chứa link của tất cả các tệp (mỗi dòng một link). Chỉ gắn được các tệp chính người dùng vừa quét.
+- **Không lưu ảnh / PDF gốc**, chỉ lưu dữ liệu quét. `raw_file_id` là mã lượt quét (có chữ ký theo tài khoản), `raw_file_url` để trống. Bản ghi cũ vẫn giữ link ảnh; thư mục `ANH_GOC` cũ không còn nhận tệp mới.
 
 ## Bản ghi đã lưu: lọc, xem ảnh, xuất Excel
 
@@ -190,9 +190,9 @@ Chỉ ADMIN được tạo / sửa / khoá / xoá tài khoản, đặt lại m�
 | `perm_edit_other` / `perm_del_other` | Sửa / xoá bản ghi do người khác quét |
 
 - Người dùng chỉ thấy bản ghi của mình, trừ khi được cấp quyền sửa hoặc xoá bản ghi của người khác (khi đó thấy tất cả).
-- Tab **Bản ghi đã lưu**: lọc theo loại tài liệu và tháng, mở từng bản ghi để xem, sửa, xoá và **xem lại ảnh / PDF đã upload** (xem ngay trên giao diện, không cần quyền vào Drive; bản ghi nhiều tệp có nút chuyển Tệp 1/2, 2/2).
+- Tab **Bản ghi đã lưu**: lọc theo loại tài liệu và tháng, mở từng bản ghi để xem, sửa, xoá và **xem lại ảnh / PDF** của bản ghi cũ (xem ngay trên giao diện, không cần quyền vào Drive; bản ghi nhiều tệp có nút chuyển Tệp 1/2, 2/2).
 - Quyền được kiểm tra lại ở mỗi lần gọi, nên khoá tài khoản hoặc đổi quyền có hiệu lực ngay. Đặt lại mật khẩu vô hiệu hoá các phiên đang mở.
-- Xoá bản ghi chỉ xoá dòng trong Google Sheets; tệp gốc trên Drive được giữ lại để đối soát. Lưu trùng khoá nghiệp vụ (ví dụ số CCCD) là ghi đè nên cần quyền sửa bản ghi đó; chủ sở hữu giữ nguyên.
+- Xoá bản ghi chỉ xoá dòng trong Google Sheets. Lưu trùng khoá nghiệp vụ (ví dụ số CCCD) là ghi đè nên cần quyền sửa bản ghi đó; chủ sở hữu giữ nguyên.
 - Luôn còn ít nhất một ADMIN hoạt động; ADMIN không thể tự khoá, tự hạ quyền hay tự xoá.
 - Sheet `NHAT_KY` ghi mọi thao tác (thêm, ghi đè, sửa, xoá, quản lý tài khoản), không ghi mật khẩu.
 - Nâng cấp từ bản cũ: sheet `USERS` 6 cột được tự chuyển sang cấu trúc mới ở lần đăng nhập đầu; người cũ thành USER với quyền thêm và sửa của mình.
@@ -228,7 +228,6 @@ Nếu pipeline báo lỗi xác thực, chạy lại `clasp login` trên máy và
 - Phiên đăng nhập lưu trong CacheService: tối đa 6 giờ, có thể mất sớm hơn.
 - Tệp tối đa 14 MB; PDF dài nên tách 5-10 trang mỗi lượt.
 - Một số trình duyệt chặn camera trực tiếp trong khung Apps Script; khi đó nút "Chụp ảnh" tự chuyển sang ứng dụng camera của máy.
-- Quét xong nhưng không bấm lưu (Web) hoặc không bấm Điền vào FBO (Extension) thì tệp gốc vẫn nằm trên Drive, không có dòng tương ứng.
 - Extension không có nút Lưu: tài khoản đăng nhập được ghi bản ghi ngầm khi bấm Điền vào FBO (loại chưa có form FBO: khi bấm Quét tiếp); ghi lỗi không báo trên Extension và không chặn việc điền.
 
 ## Gộp về một domain (Web Admin + giao diện quét)

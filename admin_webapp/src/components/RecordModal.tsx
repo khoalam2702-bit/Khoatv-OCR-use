@@ -39,7 +39,7 @@ export default function RecordModal({ type, row, cfg, onClose, onChanged }: {
     return d;
   };
   const save = () => run(() => api('updateRecord', [type.code, row._period, row.raw_file_id, clean()]));
-  const del = () => { if (confirm('Xoá bản ghi này? Tệp gốc trên Drive vẫn được giữ để đối soát.')) void run(() => api('deleteRecord', [type.code, row._period, row.raw_file_id])); };
+  const del = () => { if (confirm('Xoá bản ghi này?')) void run(() => api('deleteRecord', [type.code, row._period, row.raw_file_id])); };
   const saveStatus = () => run(() => api('updateSyncStatus', [type.code, row._period, row.raw_file_id, status]), false);
 
   const input = (f: FieldDef) => {
@@ -53,7 +53,7 @@ export default function RecordModal({ type, row, cfg, onClose, onChanged }: {
 
   return (
     <Modal wide title={`${type.label} · ${row.scan_timestamp}`} onClose={onClose}>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className={`grid gap-4 ${row.raw_file_url ? 'lg:grid-cols-2' : ''}`}>
         <div className="space-y-3">
           <p className="text-xs text-slate-500">
             Quét bởi <b>{row.scanned_by}</b> · Nguồn: {SOURCE_LABEL[row.source || ''] || row.source || '—'} · Kỳ {row._period}
@@ -79,7 +79,8 @@ export default function RecordModal({ type, row, cfg, onClose, onChanged }: {
             <button className="btn" onClick={onClose}>Đóng</button>
           </div>
         </div>
-        <div><RawViewer docType={type.code} period={row._period} fileId={row.raw_file_id} /></div>
+        {/* chỉ bản ghi cũ còn ảnh gốc */}
+        {row.raw_file_url ? <div><RawViewer docType={type.code} period={row._period} fileId={row.raw_file_id} /></div> : null}
       </div>
     </Modal>
   );
