@@ -892,7 +892,7 @@ body.embed #tabs,body.embed #btnPw,body.embed #btnLogout{display:none!important}
         note.textContent = 'AI có thể đọc sai. Hãy đối chiếu với tài liệu gốc trước khi lưu. Ô viền đỏ là trường bắt buộc còn trống.' +
           (n > 1 ? ' Kết quả đã gộp từ ' + n + ' tệp.' : '');
         var tm = r.timing;
-        $('resMeta').textContent = (r.ms / 1000).toFixed(1) + ' giây' + (tm ? ' (lưu tệp ' + (tm.driveMs / 1000).toFixed(1) + 's, AI ' + (tm.aiMs / 1000).toFixed(1) + 's' + (tm.retries ? ', thử lại ' + tm.retries + ' lần' : '') + ')' : '');
+        $('resMeta').textContent = (r.ms / 1000).toFixed(1) + ' giây' + (tm ? ' (AI ' + (tm.aiMs / 1000).toFixed(1) + 's' + (tm.retries ? ', thử lại ' + tm.retries + ' lần' : '') + ')' : '');
         $('resMeta').classList.remove('hidden');
         $('resEmpty').classList.add('hidden'); $('resBody').classList.remove('hidden');
         S.busy = false; btn.textContent = label; refresh();
@@ -913,7 +913,7 @@ body.embed #tabs,body.embed #btnPw,body.embed #btnLogout{display:none!important}
         S.scan.saved = true;
         var n = $('resNote');
         n.className = 'note ok';
-        n.textContent = (r.updated ? 'Đã cập nhật bản ghi cũ ở file ' : 'Đã lưu vào file ') + r.book + ', sheet ' + r.sheet + ', dòng ' + r.row + '. Tệp gốc đã lưu trên Drive đối soát.';
+        n.textContent = (r.updated ? 'Đã cập nhật bản ghi cũ ở file ' : 'Đã lưu vào file ') + r.book + ', sheet ' + r.sheet + ', dòng ' + r.row + '.';
         lockForm($('form'));
         toast('Đã lưu dữ liệu', 'ok');
       })
@@ -1019,8 +1019,8 @@ body.embed #tabs,body.embed #btnPw,body.embed #btnLogout{display:none!important}
         click: function () { openRecord(rec); },
         keydown: function (e) { if (e.key === 'Enter') openRecord(rec); }
       } });
-      var nf = rec.raw_file_url ? String(rec.raw_file_url).split('\n').filter(Boolean).length : 1;
-      tr.appendChild(el('td', { 'class': 'stk' }, [el('button', { type: 'button', 'class': 'btn btn-xs', text: 'Xem (' + nf + ')', title: 'Xem ảnh / PDF đã upload',
+      var nf = rec.raw_file_url ? String(rec.raw_file_url).split('\n').filter(Boolean).length : 0;
+      tr.appendChild(el('td', { 'class': 'stk' }, [!nf ? el('span', { 'class': 'muted', text: '—' }) : el('button', { type: 'button', 'class': 'btn btn-xs', text: 'Xem (' + nf + ')', title: 'Xem ảnh / PDF đã upload',
         on: { click: function (e) { e.stopPropagation(); openImages(rec); }, keydown: function (e) { e.stopPropagation(); } } })]));
       tr.appendChild(el('td', { 'class': 'n', text: String(i + 1) }));
       cols.forEach(function (c) {
@@ -1204,8 +1204,7 @@ body.embed #tabs,body.embed #btnPw,body.embed #btnLogout{display:none!important}
       text: 'Quét bởi ' + (rec.scanned_by || '?') + ' lúc ' + (rec.scan_timestamp || '?') + '. ' +
         (rec._edit ? '' : 'Bạn chỉ có quyền xem bản ghi này. ') })];
     var vw = rawViewer(type.code, period, rec.raw_file_id);
-    parts.push(vw.node);
-    vw.load();
+    if (rec.raw_file_url) { parts.push(vw.node); vw.load(); }
     var body = el('div', {}, parts.concat([form]));
     var m;
     var bClose = el('button', { type: 'button', 'class': 'btn', text: 'Đóng', on: { click: function () { m.close(); } } });
@@ -1224,7 +1223,7 @@ body.embed #tabs,body.embed #btnPw,body.embed #btnLogout{display:none!important}
     });
     bDel.addEventListener('click', function () {
       if (S.busy) return;
-      askConfirm('Xoá bản ghi này khỏi Google Sheets? Tệp ảnh gốc trên Drive vẫn được giữ lại. Không thể hoàn tác.', 'Xoá').then(function (ok) {
+      askConfirm('Xoá bản ghi này khỏi Google Sheets? Không thể hoàn tác.', 'Xoá').then(function (ok) {
         if (!ok) return;
         setBusy(bDel, true, 'Đang xoá');
         rpc('deleteRecord', [S.token, type.code, period, rec.raw_file_id]).then(function () {

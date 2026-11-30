@@ -22,7 +22,7 @@ export interface AppConfig { types: DocTypeDef[]; itemFields: FieldDef[] }
 
 export type ItemRow = Record<string, string | number | null>;
 export type RecordRow = Record<string, unknown> & {
-  raw_file_id: string; scan_timestamp: string; scanned_by: string; source?: string; fbo_sync_status?: string;
+  raw_file_id: string; raw_file_url?: string; scan_timestamp: string; scanned_by: string; source?: string; fbo_sync_status?: string;
   _period: string; _edit: boolean; _del: boolean;
 };
 export interface ListResult { rows: RecordRow[]; viewAll: boolean; truncated: boolean; total: number; from: string; to: string }
