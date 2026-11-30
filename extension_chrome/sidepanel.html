@@ -21,14 +21,6 @@
   <div id="credit-bar" class="credit" role="status" hidden>
     <div id="credit-line"></div>
     <div id="credit-note" class="credit-note" hidden></div>
-    <button id="btn-topup" type="button" hidden>Đề nghị gia hạn số lượt</button>
-    <div id="topup-form" hidden>
-      <label>Tên công ty<input id="in-company" maxlength="100" autocomplete="organization"></label>
-      <label>Số điện thoại<input id="in-phone" maxlength="20" inputmode="tel" autocomplete="tel"></label>
-      <div class="credit-note">Số điện thoại chỉ dùng để liên hệ gia hạn.</div>
-      <button id="btn-topup-send" type="button" class="primary">Gửi đề nghị</button>
-      <div id="topup-error" class="err-text" role="alert"></div>
-    </div>
   </div>
   <div id="perm-bar" class="msg info" hidden><span id="perm-text">Cần cấp quyền để điền form FBO.</span> <button id="btn-perm" class="primary">Cấp quyền FBO</button></div>
 
@@ -43,6 +35,18 @@
   </section>
 
   <section id="view-scan" hidden>
+    <details id="co-key" class="co-key" hidden>
+      <summary id="co-key-title">Khoá API công ty</summary>
+      <div id="co-key-status" class="hint"></div>
+      <form id="co-key-form" autocomplete="off">
+        <label>Khoá Gemini API chính<input id="co-key-main" type="password" autocomplete="new-password" spellCheck="false" placeholder="AIza..."></label>
+        <label>Khoá dự phòng (không bắt buộc)<input id="co-key-backup" type="password" autocomplete="new-password" spellCheck="false" placeholder="AIza..."></label>
+        <label class="chk"><input id="co-key-billing" type="checkbox"> Khoá thuộc dự án Google đã bật thanh toán</label>
+        <button id="co-key-save" type="submit" class="primary">Kiểm tra và lưu cho cả công ty</button>
+        <div id="co-key-error" class="err-text" role="alert"></div>
+        <div class="hint">Tạo khoá ở aistudio.google.com/apikey. Khai một lần, cả công ty dùng chung. Khoá gửi về máy chủ OCR, không lưu trên máy này và không hiển thị lại.</div>
+      </form>
+    </details>
     <h2>1. Chọn loại tài liệu</h2>
     <div id="types" class="types"></div>
     <h2>2. Thêm ảnh hoặc PDF</h2>
@@ -54,7 +58,7 @@
     <label class="chk" id="row-qronly" hidden><input id="in-qronly" type="checkbox"> CCCD: chỉ đọc mã QR (nhanh, không dùng AI). Quê quán, nơi sinh, ngày hết hạn tự nhập.</label>
     <div id="own-quota" class="msg warn" role="alert" hidden>
       <div id="own-quota-text"></div>
-      <button id="btn-scan-anon" type="button" class="primary">Quét không đăng nhập</button>
+      <button id="btn-own-key" type="button">Khai lại khoá</button>
     </div>
     <button id="btn-scan" class="primary" disabled>Quét</button>
     <button id="btn-stop-scan" type="button" class="danger" hidden>Dừng</button>

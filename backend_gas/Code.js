@@ -2,10 +2,10 @@
  * OCR đa tài liệu: Google Apps Script + Gemini Vision + Google Sheets + Google Drive
  *
  * Script Properties (Project Settings > Script Properties):
- *   GEMINI_API_KEY    (bắt buộc) Khoá Gemini API chính. ADMIN đổi được ở trang quản trị > Cài đặt AI (không cần vào Script Properties)
+ *   GEMINI_API_KEY    (bắt buộc) Khoá Gemini API chính của FAST (khoá miễn phí): chỉ dùng cho quét dùng thử không đăng nhập và tài khoản ADMIN. ADMIN đổi ở Web Admin > Cài đặt AI
  *   GEMINI_API_KEY_BACKUP, GEMINI_API_KEY_BACKUP_2, _3, _4 (tuỳ chọn) Khoá dự phòng 1 → 4: lần lượt dùng khi khoá trước hết hạn mức (429), bị từ chối (403) hoặc lỗi máy chủ (5xx). Khoá vừa lỗi được cho "nghỉ" (tối đa 30 phút) để các lần quét sau dùng thẳng khoá còn lại
  *   GEMINI_TIER       (tuỳ chọn) free | paid: nhãn hiển thị cho ADMIN
- *   USER_GEMINI_KEY_<tên đăng nhập> (tuỳ chọn) Khoá riêng của công ty dùng tài khoản đó; ADMIN khai ở Web Admin, trang Tài khoản
+ *   CO_KEY_<mã công ty>, CO_KEY2_<mã công ty>  Khoá chính / dự phòng do công ty khách tự khai (Extension hoặc Web Admin). Chỉ ghi vào, không bao giờ trả lại cho giao diện
  *   GEMINI_MODEL      (tuỳ chọn) Mặc định gemini-3.6-flash
  *   GEMINI_FALLBACK_MODEL (tuỳ chọn) Model dùng khi model chính quá tải (5xx). Mặc định gemini-3.5-flash-lite; đặt off để tắt
  *   DRIVE_FOLDER_ID   (tuỳ chọn) Thư mục gốc trên Drive, mặc định như bên dưới
@@ -291,29 +291,20 @@ const API_ACTIONS = {
   updateUser: { fn: function (a) { return updateUser(a[0], a[1], a[2]); } },
   resetUserPassword: { fn: function (a) { return resetUserPassword(a[0], a[1]); } },
   deleteUser: { fn: function (a) { return deleteUser(a[0], a[1]); } },
-  setUserAiKey: { fn: function (a) { return setUserAiKey(a[0], a[1], a[2]); } },
+  // công ty khách và khoá API do khách tự khai
+  myCompany: { fn: function (a) { return myCompany(a[0]); } },
+  setCompanyKey: { fn: function (a) { return setCompanyKey(a[0], a[1]); } },
+  listCompanies: { fn: function (a) { return listCompanies(a[0]); } },
+  saveCompany: { fn: function (a) { return saveCompany(a[0], a[1]); } },
+  deleteCompany: { fn: function (a) { return deleteCompany(a[0], a[1]); } },
   // cấu hình AI (chỉ ADMIN)
   getAiConfig: { fn: function (a) { return getAiConfig(a[0]); } },
   setAiConfig: { fn: function (a) { return setAiConfig(a[0], a[1]); } },
   testAiConfig: { fn: function (a) { return testAiConfig(a[0]); } },
-  // lượt quét: khách hàng
-  myCredit: { fn: function (a) { return myCredit(a[0]); } },
-  chargeScan: { fn: function (a) { return chargeScan(a[0], a[1]); } },
+  // hạn mức dùng thử (không đăng nhập)
   bindDevice: { fn: function (a) { return bindDevice(a[0], a[1]); } },
-  creditReport: { fn: function (a) { return creditReport(a[0]); } },
   anonCredit: { fn: function (a) { return anonCredit(a[0], a[1]); } },
   anonCharge: { fn: function (a) { return anonCharge(a[0], a[1]); } },
-  anonRequestTopup: { fn: function (a) { return anonRequestTopup(a[0], a[1], a[2]); } },
-  // lượt quét: quản trị (chỉ ADMIN, kiểm tra trong từng hàm)
-  creditAdmin: { fn: function (a) { return creditAdmin(a[0]); } },
-  creditSaveSettings: { fn: function (a) { return creditSaveSettings(a[0], a[1]); } },
-  creditSaveTiers: { fn: function (a) { return creditSaveTiers(a[0], a[1]); } },
-  creditTopup: { fn: function (a) { return creditTopup(a[0], a[1], a[2], a[3]); } },
-  creditOrder: { fn: function (a) { return creditOrder(a[0], a[1], a[2]); } },
-  creditAdjust: { fn: function (a) { return creditAdjust(a[0], a[1], a[2], a[3]); } },
-  creditTransfer: { fn: function (a) { return creditTransfer(a[0], a[1], a[2]); } },
-  creditReject: { fn: function (a) { return creditReject(a[0], a[1]); } },
-  creditHistory: { fn: function (a) { return creditHistory(a[0], a[1]); } },
   // hạn mức quét không cần tài khoản (chỉ ADMIN)
   getAnonConfig: { fn: function (a) { return getAnonConfig(a[0]); } },
   setAnonConfig: { fn: function (a) { return setAnonConfig(a[0], a[1]); } }
@@ -321,7 +312,7 @@ const API_ACTIONS = {
 
 /** Extension không bắt đổi mật khẩu mặc định: chỉ các thao tác OCR dưới đây được bỏ qua must_change khi client = EXTENSION.
  *  Quản lý tài khoản và đổi mật khẩu vẫn giữ nguyên quy tắc. Cờ chỉ sống trong một lần thực thi doPost. */
-const EXT_NO_FORCE_ACTIONS = ['scanDocument', 'saveRecord', 'listRecords', 'getRawFile', 'updateRecord', 'deleteRecord', 'updateSyncStatus', 'logExport', 'myCredit', 'chargeScan', 'bindDevice'];
+const EXT_NO_FORCE_ACTIONS = ['scanDocument', 'saveRecord', 'listRecords', 'getRawFile', 'updateRecord', 'deleteRecord', 'updateSyncStatus', 'logExport', 'myCompany', 'setCompanyKey', 'bindDevice'];
 let skipMustChange_ = false;
 
 function apiJson_(obj) {
@@ -354,7 +345,7 @@ function getAppConfig() {
     const t = DOC_TYPES[code];
     return { code: code, label: t.label, required: t.required, fields: t.fields };
   });
-  return { types: types, itemFields: ITEM_FIELDS, maxFileBytes: LIMITS.MAX_FILE_BYTES, maxTotalBytes: LIMITS.MAX_TOTAL_BYTES, maxFiles: LIMITS.MAX_FILES, scanPer10Min: LIMITS.SCAN_PER_10_MIN, sessionHours: Math.round(LIMITS.SESSION_SECONDS / 3600), anonPerDay: anonSettings_().perDevice, anonResetHours: creditSettings_().resetHours, blockTrial: blockTrialOn_(), plateProvinces: PLATE_PROVINCES };
+  return { types: types, itemFields: ITEM_FIELDS, maxFileBytes: LIMITS.MAX_FILE_BYTES, maxTotalBytes: LIMITS.MAX_TOTAL_BYTES, maxFiles: LIMITS.MAX_FILES, scanPer10Min: LIMITS.SCAN_PER_10_MIN, sessionHours: Math.round(LIMITS.SESSION_SECONDS / 3600), anonPerDay: anonSettings_().perDevice, anonResetHours: resetHours_(), blockTrial: blockTrialOn_(), plateProvinces: PLATE_PROVINCES };
 }
 
 /* ============================ TÀI KHOẢN & PHÂN QUYỀN ============================
@@ -664,9 +655,11 @@ function normEmail_(v) {
 
 function listUsers(token) {
   requireAdmin_(token);
+  const companies = companyRows_();
   return readUsers_().list.map(function (u) {
     const v = userLite_(u);
-    v.ai_key = keyHint_(userKeyOf_(u.username)); // chỉ 4 ký tự cuối; rỗng = dùng khoá chung
+    const c = companyOf_(u.username, companies);
+    v.company = c ? c.ten : '';
     return v;
   });
 }
@@ -894,8 +887,7 @@ function deleteUser(token, username) {
     if (u.role === 'ADMIN' && others < 1) throw new Error('Phải còn ít nhất một quản trị viên đang hoạt động.');
     ctx.sh.deleteRow(u._row);
   });
-  PropertiesService.getScriptProperties().deleteProperty(USER_KEY_PREFIX + username); // tạo lại cùng tên không được thừa hưởng khoá
-  withLock_(function () { creditForgetUser_(username); });
+  withLock_(function () { companyForgetUser_(username); }); // tạo lại cùng tên không được thừa hưởng công ty và khoá
   audit_(admin.username, 'XOA_USER', username, 'Các bản ghi OCR do tài khoản này quét vẫn được giữ nguyên');
   return true;
 }
@@ -945,26 +937,9 @@ function canViewAll_(me) {
 function scanDocument(token, payload) {
   const me = auth_(token);
   if (!me.perms.perm_add) throw new Error('Tài khoản của bạn không có quyền thêm bản ghi.');
-  payload = payload || {};
-  const unlimited = me.role === 'ADMIN';
-  const id = 'u:' + me.username;
-  // chỉ đọc mã QR (không gọi AI) thì không tính lượt
-  const cost = unlimited || (payload.skipAi === true && payload.docType === 'CCCD') ? 0 : scanCost_(payload.docType);
-  let trial = false;
-  if (cost) {
-    const wallet = walletOf_(id);
-    trial = wallet.da_mua === 0; // chưa mua đợt nào
-    const left = walletLeft_(wallet);
-    if (left < cost) throw new Error('Bạn còn ' + left + ' lượt, tài liệu này cần ' + cost + ' lượt. Liên hệ quản trị viên để gia hạn.' + OUT_OF_CREDIT_MARK);
-  }
-  const r = scanCore_(me, payload, false, trial);
-  if (cost) {
-    const ticket = makeTicket_(id, cost);
-    if (payload.deferCharge === true) r.charge = { ticket: ticket, cost: cost }; // Extension: trừ khi điền được lên FBO
-    else withLock_(function () { chargeInLock_(id, ticket); });
-  }
-  if (!unlimited) r.credit = creditView_(walletOf_(id), false);
-  return r;
+  // ADMIN dùng khoá của FAST (để thử hệ thống). Người dùng của khách chỉ dùng khoá công ty mình, không mượn khoá FAST.
+  const ai = me.role === 'ADMIN' ? null : companyAi_(me.username, payload);
+  return scanCore_(me, payload, false, ai);
 }
 
 /**
@@ -1006,7 +981,7 @@ function fillCvPersonal_(docType, data) {
   return data;
 }
 
-function scanCore_(me, payload, anon, trial) {
+function scanCore_(me, payload, anon, ai) {
   const started = Date.now();
   payload = payload || {};
   const type = DOC_TYPES[payload.docType];
@@ -1030,9 +1005,7 @@ function scanCore_(me, payload, anon, trial) {
   rateLimit_(me.username);
   resetFetchStats_();
   FALLBACK_USED_ = '';
-  const ownKey = anon ? '' : userKeyOf_(me.username);
-  const freeKey = trial && !ownKey ? trialKey_() : '';
-  USER_AI_ = ownKey ? { user: me.username, key: ownKey } : freeKey ? { user: '_dung_thu', key: freeKey, trial: true } : null;
+  USER_AI_ = ai || null;
   USAGE_ = [];
 
   const blobs = items.map(function (it) {
@@ -1060,14 +1033,19 @@ function scanCore_(me, payload, anon, trial) {
   // skipAi: extension đã đọc được mã QR trên CCCD và người dùng chọn chế độ nhanh: chỉ lưu tệp gốc, không gọi Gemini.
   const skipAi = payload.skipAi === true && payload.docType === 'CCCD';
   let data, tFix;
+  let failed = null;
   try {
   data = skipAi ? {} : (callGemini_(type, items.map(function (it) { return { mimeType: it.mimeType, b64: it.b64 }; })) || {});
   tFix = Date.now();
   // Đọc lại dấu là lần gọi AI thứ hai: bỏ qua nếu lượt đầu đã quá 60 giây, tránh bị dừng ở 120 giây và mất cả kết quả
   if (!skipAi && !FALLBACK_USED_ && tFix - started < 60000) fixNameDiacritics_(payload.docType, type, data, items.map(function (it) { return { mimeType: it.mimeType, b64: it.b64 }; }));
+  } catch (e) {
+    failed = e;
+    throw e;
   } finally {
+    if (ai && !skipAi) noteCompanyKey_(ai.company, failed);
     // Ghi token đã dùng kể cả khi lượt quét báo lỗi sau khi AI đã trả lời (Google vẫn tính tiền)
-    logTokens_(anon ? 'd:' + me.username.replace(/^anon_/, '') : 'u:' + me.username, USAGE_, ownKey ? 'rieng' : freeKey ? 'thu_free' : 'chung');
+    logTokens_(anon ? 'd:' + me.username.replace(/^anon_/, '') : 'u:' + me.username, USAGE_, ai ? 'rieng' : anon ? 'thu_free' : 'chung');
   }
   const fixMs = Date.now() - tFix;
   console.log('scanDocument ' + payload.docType + ': tổng ' + (Date.now() - started) + 'ms, chuẩn bị+Drive ' + (tAi - tDrive) + 'ms, Gemini ' + (tFix - tAi) + 'ms, đọc lại dấu ' + fixMs + 'ms, ' + (skipAi ? '[chỉ QR, không gọi Gemini] ' : '') + items.length + ' tệp, ' + Math.round(total / 1024) + 'KB');
@@ -1080,18 +1058,16 @@ function scanCore_(me, payload, anon, trial) {
   return { data: data, fileIds: fileIds, ms: Date.now() - started, timing: timing, fallbackModel: FALLBACK_USED_ };
 }
 
-/* ============================ LƯỢT QUÉT (bán theo gói) ============================
- * Mỗi tài khoản (id "u:<tên>") và mỗi thiết bị không đăng nhập (id "d:<mã băm>") có một ví lượt trong OCR_USERS.
- * CV tính 2 lượt, loại khác 1 lượt. Extension: chỉ trừ khi điền được lên FBO (không điền thì không trừ).
- * Web quét và loại chưa có form FBO: trừ khi quét thành công. Quét lỗi / lỗi Gemini không trừ. ADMIN không giới hạn.
- * Tài khoản: tặng CREDIT_INITIAL lượt một lần, không hết hạn. Thiết bị: "thu" là lượt dùng thử (ANON_DAILY_LIMIT),
- * hết thì CREDIT_RESET_HOURS giờ sau cấp lại; "con" là lượt được gia hạn.
+/* ============================ LƯỢT DÙNG THỬ (không đăng nhập) ============================
+ * Chỉ quét không đăng nhập mới tính lượt, mỗi thiết bị một ví (id "d:<mã băm>"). CV tính 2 lượt, loại khác 1 lượt.
+ * Extension: chỉ trừ khi điền được lên FBO (loại chưa có form FBO thì trừ khi quét xong). Quét lỗi không trừ.
+ * "thu" là lượt dùng thử (ANON_DAILY_LIMIT), hết thì CREDIT_RESET_HOURS giờ sau cấp lại; "con" là lượt đã được cấp thêm trước đây.
+ * Người đăng nhập không tính lượt: công ty tự trả tiền AI cho Google bằng khoá của mình.
  */
 const CREDIT_SHEETS = {
   LUOT_VI: ['id', 'con', 'thu', 'da_dung', 'da_mua', 'reset_at', 'cap_nhat', 'khoa_thu'],
   LUOT_NHATKY: ['time', 'id', 'loai', 'so_luot', 'so_du', 'ref', 'boi', 'ghi_chu'],
-  LUOT_DOT: ['ma', 'time', 'id', 'bac', 'so_tien', 'so_luot', 'trang_thai', 'ngay_thu', 'nguoi_thu', 'du_truoc', 'du_sau'],
-  LUOT_DENGHI: ['ma', 'time', 'id', 'cong_ty', 'sdt', 'trang_thai', 'xu_ly_boi', 'xu_ly_luc'],
+  CONG_TY: ['ma', 'ten', 'users', 'tao_luc'],
   LUOT_TOKEN: ['ngay', 'id', 'model', 'khoa', 'so_lan', 'token_vao', 'token_ra']
 };
 const OUT_OF_CREDIT_MARK = ' [[OUT_OF_CREDIT]]';
@@ -1125,25 +1101,13 @@ function tableWrite_(name, obj) {
 }
 
 function nowText_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'); }
-function creditSettings_() {
-  return { initial: anonNum_('CREDIT_INITIAL', 100), low: anonNum_('CREDIT_LOW', 20), resetHours: anonNum_('CREDIT_RESET_HOURS', 48) };
-}
 function propNum_(key, fallback) {
   const raw = PropertiesService.getScriptProperties().getProperty(key);
   const n = Number(raw);
   return raw !== null && raw !== '' && isFinite(n) && n >= 0 ? n : fallback;
 }
-/** Đơn giá dùng để ước tính chi phí: USD cho 1 triệu token và tỷ giá. Quản trị viên sửa theo bảng giá Google. */
-function priceSettings_() {
-  return { priceIn: propNum_('CREDIT_PRICE_IN', 0.75), priceOut: propNum_('CREDIT_PRICE_OUT', 3.75), usdRate: propNum_('CREDIT_USD_RATE', 26000) };
-}
+function resetHours_() { return anonNum_('CREDIT_RESET_HOURS', 48); }
 function blockTrialOn_() { return PropertiesService.getScriptProperties().getProperty('CREDIT_BLOCK_TRIAL') !== 'off'; }
-const TRIAL_KEY_PROP = 'GEMINI_TRIAL_KEY';
-/** Khoá dùng cho lượt dùng thử; rỗng = dùng khoá chung (trả phí). */
-function trialKey_() {
-  const p = PropertiesService.getScriptProperties();
-  return p.getProperty('CREDIT_TRIAL_KEY') === 'free' ? String(p.getProperty(TRIAL_KEY_PROP) || '').trim() : '';
-}
 
 /* ---------- Token đã dùng: cộng dồn theo ngày / khách / model / loại khoá ---------- */
 let USAGE_ = []; // các lần gọi Gemini của lượt quét đang chạy
@@ -1169,17 +1133,6 @@ function logTokens_(id, calls, keyKind) {
     });
   } catch (e) { console.error('Không ghi được token: ' + e.message); } // không để việc ghi số liệu làm hỏng lượt quét
 }
-/** Bậc thang đề xuất, dùng khi quản trị viên chưa lưu lần nào (đã lưu thì theo bản đã lưu, kể cả danh sách rỗng). */
-const DEFAULT_TIERS = [[120000, 100], [300000, 260], [500000, 450], [1000000, 1000], [3000000, 3200], [5000000, 5500]]
-  .map(function (t, i) { return { id: 'bac-' + (i + 1), amount: t[0], credits: t[1] }; });
-function creditTiers_() {
-  try {
-    const raw = PropertiesService.getScriptProperties().getProperty('CREDIT_TIERS');
-    if (raw === null || raw === undefined || raw === '') return DEFAULT_TIERS.slice();
-    const list = JSON.parse(raw);
-    return Array.isArray(list) ? list : [];
-  } catch (e) { return []; }
-}
 function scanCost_(docType) { return docType === 'CV_UNGVIEN' || docType === 'CV_NHANVIEN' ? 2 : 1; }
 function deviceCode_(id) { return 'TB-' + String(id).slice(2, 8).toUpperCase(); }
 
@@ -1191,7 +1144,7 @@ function creditLog_(id, kind, amount, balance, ref, by, note) {
 function walletOf_(id, list) {
   const found = (list || tableRead_('LUOT_VI')).filter(function (w) { return w.id === id; })[0];
   const device = id.indexOf('d:') === 0;
-  const w = found || { id: id, con: device ? 0 : creditSettings_().initial, thu: device ? anonSettings_().perDevice : 0, da_dung: 0, da_mua: 0, reset_at: '' };
+  const w = found || { id: id, con: 0, thu: device ? anonSettings_().perDevice : 0, da_dung: 0, da_mua: 0, reset_at: '' };
   ['con', 'thu', 'da_dung', 'da_mua'].forEach(function (k) { w[k] = Number(w[k]) || 0; });
   w.reset_at = Number(w.reset_at) || 0;
   w._new = !found;
@@ -1205,26 +1158,18 @@ function walletOf_(id, list) {
 }
 function walletLeft_(w) { return Math.max(0, w.con + (w._blocked ? 0 : w.thu)); }
 
-/** Ghi ví (gọi trong khoá). Ví mới của tài khoản được ghi nhận lượt tặng. */
+/** Ghi ví (gọi trong khoá). */
 function walletSave_(w) {
-  const isNew = w._new, wasReset = w._reset;
+  const wasReset = w._reset;
   w._new = false; w._reset = false;
   w.cap_nhat = nowText_();
   w._row = tableWrite_('LUOT_VI', { _row: w._row, id: w.id, con: w.con, thu: w.thu, da_dung: w.da_dung, da_mua: w.da_mua, reset_at: w.reset_at || '', cap_nhat: w.cap_nhat, khoa_thu: w.khoa_thu || '' })._row;
-  if (isNew && w.id.indexOf('u:') === 0) creditLog_(w.id, 'TANG', creditSettings_().initial, creditSettings_().initial, '', 'system', 'Lượt tặng ban đầu');
-  if (wasReset) { creditLog_(w.id, 'TU_CAP', w.thu, walletLeft_(w), '', 'system', ''); closeRequests_(w.id, 'TU_CAP', 'system'); }
-}
-function closeRequests_(id, status, by) {
-  tableRead_('LUOT_DENGHI').forEach(function (r) {
-    if (r.id !== id || r.trang_thai !== 'CHO') return;
-    r.trang_thai = status; r.xu_ly_boi = by; r.xu_ly_luc = nowText_();
-    tableWrite_('LUOT_DENGHI', r);
-  });
+  if (wasReset) creditLog_(w.id, 'TU_CAP', w.thu, walletLeft_(w), '', 'system', '');
 }
 
 /** Thiết bị hết lượt: bắt đầu đếm thời gian cấp lại (nếu còn bật dùng thử). */
 function startReset_(w) {
-  if (w.id.indexOf('d:') === 0 && !w._blocked && !w.reset_at && anonSettings_().perDevice > 0) w.reset_at = Date.now() + creditSettings_().resetHours * 3600000;
+  if (w.id.indexOf('d:') === 0 && !w._blocked && !w.reset_at && anonSettings_().perDevice > 0) w.reset_at = Date.now() + resetHours_() * 3600000;
 }
 
 /* ---------- Phiếu trừ lượt: ký ở máy chủ, mỗi phiếu chỉ trừ một lần ---------- */
@@ -1239,7 +1184,7 @@ function makeTicket_(id, cost) {
   const scanId = Utilities.getUuid();
   return scanId + '.' + cost + '.' + ticketSign_(scanId, id, cost);
 }
-/** Trừ lượt theo phiếu. Cho phép âm nhẹ (nhiều máy cùng điền), lần gia hạn sau bù vào. Gọi trong khoá. */
+/** Trừ lượt theo phiếu. Cho phép âm nhẹ (nhiều cửa sổ cùng điền). Gọi trong khoá. */
 function chargeInLock_(id, ticket) {
   const p = String(ticket || '').split('.');
   const cost = Number(p[1]);
@@ -1255,31 +1200,13 @@ function chargeInLock_(id, ticket) {
   return w;
 }
 
-/* ---------- Phía khách hàng ---------- */
-function creditView_(w, unlimited) {
-  return unlimited ? { unlimited: true } : { unlimited: false, remaining: walletLeft_(w), low: creditSettings_().low };
-}
-function myCredit(token) {
-  const me = auth_(token);
-  if (me.role === 'ADMIN') return creditView_(null, true);
-  return creditView_(walletOf_('u:' + me.username), false);
-}
-function chargeScan(token, ticket) {
-  const me = auth_(token);
-  if (me.role === 'ADMIN') return creditView_(null, true);
-  let w;
-  withLock_(function () { w = chargeInLock_('u:' + me.username, ticket); });
-  return creditView_(w, false);
-}
-
 function deviceKey_(deviceId) {
   const id = String(deviceId || '');
   if (!/^[A-Za-z0-9-]{16,64}$/.test(id)) throw new Error('Mã thiết bị không hợp lệ. Tải lại extension rồi thử lại.');
   return hash_('anon|' + id).slice(0, 12);
 }
 function deviceView_(w) {
-  const pending = tableRead_('LUOT_DENGHI').some(function (r) { return r.id === w.id && r.trang_thai === 'CHO'; });
-  return { remaining: walletLeft_(w), resetAt: w.reset_at || 0, requested: pending && !w._reset, code: deviceCode_(w.id), blocked: !!w._blocked, enabled: anonSettings_().perDevice > 0 || w.con > 0 };
+  return { remaining: walletLeft_(w), resetAt: w.reset_at || 0, code: deviceCode_(w.id), blocked: !!w._blocked, enabled: anonSettings_().perDevice > 0 || w.con > 0 };
 }
 /** Số lượt của thiết bị không đăng nhập. need: số lượt tài liệu đang chọn cần; không đủ thì bắt đầu đếm giờ cấp lại. */
 function anonCredit(deviceId, need) {
@@ -1312,324 +1239,13 @@ function bindDevice(token, deviceId) {
     if (w.khoa_thu === '1') return;
     w.khoa_thu = '1';
     walletSave_(w);
-    closeRequests_(id, 'DA_DANG_NHAP', me.username);
   });
   return true;
-}
-
-function anonRequestTopup(deviceId, company, phone) {
-  const id = 'd:' + deviceKey_(deviceId);
-  company = String(company || '').replace(/\s+/g, ' ').trim();
-  phone = String(phone || '').trim();
-  const digits = phone.replace(/\D/g, '');
-  if (company.length < 2 || company.length > 100) throw new Error('Nhập tên công ty (2 đến 100 ký tự).');
-  if (!/^\+?[0-9 .-]+$/.test(phone) || digits.length < 9 || digits.length > 12) throw new Error('Số điện thoại không hợp lệ.');
-  let w;
-  withLock_(function () {
-    w = walletOf_(id);
-    if (w._blocked) throw new Error(BLOCKED_TRIAL_MSG);
-    if (walletLeft_(w) >= 2) throw new Error('Thiết bị vẫn còn lượt, chưa cần đề nghị gia hạn.');
-    startReset_(w);
-    const pending = tableRead_('LUOT_DENGHI').filter(function (r) { return r.trang_thai === 'CHO'; });
-    const sent = !w._reset && pending.some(function (r) { return r.id === id; });
-    if (!sent && pending.length >= 200) throw new Error('Đang có quá nhiều đề nghị chờ xử lý. Vui lòng thử lại sau.');
-    walletSave_(w);
-    if (sent) return;
-    tableWrite_('LUOT_DENGHI', { ma: Utilities.getUuid(), time: nowText_(), id: id, cong_ty: company, sdt: phone, trang_thai: 'CHO' });
-  });
-  return deviceView_(w);
-}
-
-/* ---------- Quản trị lượt (chỉ ADMIN) ---------- */
-function creditStatus_(w, low) {
-  const left = walletLeft_(w);
-  if (left <= 0) return 'HET';
-  if (left <= low) return 'SAP_HET';
-  return w.da_mua > 0 ? 'DA_MUA' : 'DUNG_THU';
-}
-function creditAdmin(token) {
-  requireAdmin_(token);
-  const st = creditSettings_(), anon = anonSettings_();
-  const wallets = tableRead_('LUOT_VI'), orders = tableRead_('LUOT_DOT'), requests = tableRead_('LUOT_DENGHI');
-  const pendingOrders = orders.filter(function (o) { return o.trang_thai === 'CHO_THU'; });
-  const row = function (id, extra) {
-    const w = walletOf_(id, wallets);
-    const mine = requests.filter(function (r) { return r.id === id; });
-    const req = mine.filter(function (r) { return r.trang_thai === 'CHO' && !w._reset; })[0];
-    const last = mine[mine.length - 1];
-    return Object.assign({
-      id: id, remaining: walletLeft_(w), used: w.da_dung, bought: w.da_mua, status: creditStatus_(w, st.low), resetAt: w.reset_at || 0,
-      contact: last ? { company: last.cong_ty, phone: last.sdt } : null,
-      request: req ? { id: req.ma, time: req.time, company: req.cong_ty, phone: req.sdt } : null,
-      pendingOrders: pendingOrders.filter(function (o) { return o.id === id; }).length
-    }, extra);
-  };
-  const users = readUsers_().list.filter(function (u) { return u.role !== 'ADMIN'; }).map(function (u) {
-    return row('u:' + u.username, { type: 'USER', name: u.username, fullName: u.full_name });
-  });
-  const devices = wallets.filter(function (w) { return w.id.indexOf('d:') === 0; }).map(function (w) {
-    return row(w.id, { type: 'DEVICE', name: deviceCode_(w.id), fullName: '', blocked: blockTrialOn_() && w.khoa_thu === '1' });
-  });
-  const props = PropertiesService.getScriptProperties(), price = priceSettings_();
-  return {
-    settings: {
-      initial: st.initial, low: st.low, resetHours: st.resetHours, perDevice: anon.perDevice, global: anon.global,
-      blockTrial: blockTrialOn_(), trialKey: props.getProperty('CREDIT_TRIAL_KEY') === 'free' ? 'free' : 'paid',
-      trialKeyHint: keyHint_(String(props.getProperty(TRIAL_KEY_PROP) || '').trim()),
-      priceIn: price.priceIn, priceOut: price.priceOut, usdRate: price.usdRate
-    },
-    tiers: creditTiers_(), accounts: users.concat(devices),
-    pending: pendingOrders.map(function (o) { return { code: o.ma, time: o.time, id: o.id, amount: Number(o.so_tien), credits: Number(o.so_luot) }; })
-  };
-}
-
-function intIn_(v, min, max, label) {
-  const n = Number(v);
-  if (!isFinite(n) || Math.floor(n) !== n || n < min || n > max) throw new Error(label + ' phải là số nguyên từ ' + min + ' đến ' + max + '.');
-  return n;
-}
-function creditSaveSettings(token, patch) {
-  const admin = requireAdmin_(token);
-  patch = patch || {};
-  const p = PropertiesService.getScriptProperties(), changed = [];
-  [['initial', 'CREDIT_INITIAL', 0, 1000000, 'Lượt tặng'], ['low', 'CREDIT_LOW', 0, 1000000, 'Ngưỡng sắp hết'],
-    ['resetHours', 'CREDIT_RESET_HOURS', 1, 720, 'Số giờ cấp lại'], ['perDevice', 'ANON_DAILY_LIMIT', 0, 1000, 'Lượt dùng thử'],
-    ['global', 'ANON_GLOBAL_DAILY', 0, 100000, 'Trần chung mỗi ngày']].forEach(function (x) {
-    if (patch[x[0]] === undefined || patch[x[0]] === null || patch[x[0]] === '') return;
-    const n = intIn_(patch[x[0]], x[2], x[3], x[4]);
-    p.setProperty(x[1], String(n)); changed.push(x[0] + '=' + n);
-  });
-  // giá token và tỷ giá (số thập phân)
-  const decimals = [];
-  [['priceIn', 'CREDIT_PRICE_IN', 1000, 'Giá token vào'], ['priceOut', 'CREDIT_PRICE_OUT', 1000, 'Giá token ra'], ['usdRate', 'CREDIT_USD_RATE', 1000000, 'Tỷ giá']].forEach(function (x) {
-    if (patch[x[0]] === undefined || patch[x[0]] === null || patch[x[0]] === '') return;
-    const n = Number(patch[x[0]]);
-    if (!isFinite(n) || n < 0 || n > x[2]) throw new Error(x[3] + ' phải là số từ 0 đến ' + x[2] + '.');
-    decimals.push([x[1], String(n), x[0]]);
-  });
-  // khoá dùng thử: thử gọi Gemini trước khi lưu
-  const newKey = String(patch.trialApiKey || '').trim();
-  const mode = patch.trialKey === 'free' || patch.trialKey === 'paid' ? patch.trialKey : '';
-  if (newKey) {
-    checkKeyFormat_(newKey);
-    if (geminiKeysSafe_().indexOf(newKey) >= 0) throw new Error('Khoá này đang là khoá chung (trả phí). Khoá dùng thử phải là khoá khác. Chưa lưu.');
-    const t = testGeminiKey_(newKey, prop_('GEMINI_MODEL', DEFAULTS.GEMINI_MODEL));
-    if (!t.ok) throw new Error('Khoá dùng thử: ' + t.message + ' Chưa lưu.');
-  }
-  if (mode === 'free' && !newKey && !p.getProperty(TRIAL_KEY_PROP)) throw new Error('Chưa khai khoá miễn phí cho dùng thử. Chưa lưu.');
-  decimals.forEach(function (d) { p.setProperty(d[0], d[1]); changed.push(d[2] + '=' + d[1]); });
-  if (newKey) { p.setProperty(TRIAL_KEY_PROP, newKey); changed.push('khoa_dung_thu ' + keyHint_(newKey)); }
-  if (mode) { p.setProperty('CREDIT_TRIAL_KEY', mode); changed.push('trialKey=' + mode); }
-  if (patch.blockTrial === true || patch.blockTrial === false) { p.setProperty('CREDIT_BLOCK_TRIAL', patch.blockTrial ? 'on' : 'off'); changed.push('blockTrial=' + patch.blockTrial); }
-  if (changed.length) audit_(admin.username, 'LUOT_CAI_DAT', 'LUOT', changed.join('; '));
-  return creditAdmin(token);
-}
-/** tiers: [{id?, amount, credits}] — danh sách đầy đủ, thay thế bảng cũ. */
-function creditSaveTiers(token, tiers) {
-  const admin = requireAdmin_(token);
-  if (!Array.isArray(tiers) || tiers.length > 20) throw new Error('Danh sách bậc thang không hợp lệ (tối đa 20 bậc).');
-  const list = tiers.map(function (t) {
-    t = t || {};
-    return { id: /^[A-Za-z0-9-]{4,40}$/.test(String(t.id || '')) ? String(t.id) : Utilities.getUuid(), amount: intIn_(t.amount, 1000, 1000000000, 'Số tiền'), credits: intIn_(t.credits, 1, 1000000, 'Số lượt') };
-  }).sort(function (a, b) { return a.amount - b.amount; });
-  PropertiesService.getScriptProperties().setProperty('CREDIT_TIERS', JSON.stringify(list));
-  audit_(admin.username, 'LUOT_BAC_THANG', 'LUOT', list.map(function (t) { return t.amount + '=' + t.credits; }).join('; '));
-  return creditAdmin(token);
-}
-
-/** id phải là tài khoản USER đang có hoặc thiết bị đã có ví. */
-function creditTarget_(id) {
-  id = String(id || '');
-  if (id.indexOf('u:') === 0) {
-    const u = findUser_(id.slice(2));
-    if (u && u.role !== 'ADMIN') return 'u:' + u.username;
-  } else if (tableRead_('LUOT_VI').some(function (w) { return w.id === id && id.indexOf('d:') === 0; })) return id;
-  throw new Error('Không tìm thấy tài khoản hoặc thiết bị cần gia hạn.');
-}
-/** Cộng lượt cho đơn đã thu tiền (gọi trong khoá). */
-function applyOrder_(order, by) {
-  const w = walletOf_(order.id);
-  if (w._new) walletSave_(w);
-  const before = walletLeft_(w), n = Number(order.so_luot);
-  w.con += n; w.da_mua += n;
-  if (walletLeft_(w) >= 2) w.reset_at = 0;
-  walletSave_(w);
-  order.trang_thai = 'DA_THU'; order.ngay_thu = nowText_(); order.nguoi_thu = by; order.du_truoc = before; order.du_sau = walletLeft_(w);
-  tableWrite_('LUOT_DOT', order);
-  creditLog_(order.id, 'MUA', n, walletLeft_(w), order.ma, by, order.so_tien + 'đ');
-  closeRequests_(order.id, 'DA_GIA_HAN', by);
-  return { before: before, added: n, after: walletLeft_(w) };
-}
-/** Gia hạn theo bậc. paid = true: đã thu tiền, cộng ngay; false: chờ thanh toán. */
-function creditTopup(token, id, tierId, paid) {
-  const admin = requireAdmin_(token);
-  const tier = creditTiers_().filter(function (t) { return t.id === tierId; })[0];
-  if (!tier) throw new Error('Bậc thang không còn tồn tại, hãy tải lại trang.');
-  let result = null;
-  withLock_(function () {
-    const target = creditTarget_(id);
-    const order = tableWrite_('LUOT_DOT', { ma: Utilities.getUuid(), time: nowText_(), id: target, bac: tier.id, so_tien: tier.amount, so_luot: tier.credits, trang_thai: 'CHO_THU' });
-    if (paid === true) result = applyOrder_(order, admin.username);
-  });
-  audit_(admin.username, 'LUOT_GIA_HAN', id, tier.amount + 'đ = ' + tier.credits + ' lượt; ' + (paid === true ? 'đã thu' : 'chờ thu'));
-  return { paid: paid === true, result: result };
-}
-function creditOrder(token, code, action) {
-  const admin = requireAdmin_(token);
-  if (action !== 'PAY' && action !== 'CANCEL') throw new Error('Thao tác không hợp lệ.');
-  let result = null, target = '';
-  withLock_(function () {
-    const order = tableRead_('LUOT_DOT').filter(function (o) { return o.ma === code; })[0];
-    if (!order || order.trang_thai !== 'CHO_THU') throw new Error('Đợt này đã được xử lý. Hãy tải lại trang.');
-    target = order.id;
-    if (action === 'PAY') result = applyOrder_(order, admin.username);
-    else { order.trang_thai = 'HUY'; order.nguoi_thu = admin.username; order.ngay_thu = nowText_(); tableWrite_('LUOT_DOT', order); }
-  });
-  audit_(admin.username, action === 'PAY' ? 'LUOT_THU_TIEN' : 'LUOT_HUY_DOT', target, code);
-  return { result: result };
-}
-function creditAdjust(token, id, delta, reason) {
-  const admin = requireAdmin_(token);
-  const n = intIn_(delta, -1000000, 1000000, 'Số lượt điều chỉnh');
-  reason = String(reason || '').trim().slice(0, 200);
-  if (!n || !reason) throw new Error('Nhập số lượt khác 0 và lý do điều chỉnh.');
-  let after;
-  withLock_(function () {
-    const w = walletOf_(creditTarget_(id));
-    if (w._new) walletSave_(w);
-    if (w.con + n < 0) throw new Error('Không trừ quá số lượt đang có (' + Math.max(0, w.con) + ').');
-    w.con += n;
-    walletSave_(w);
-    after = walletLeft_(w);
-    creditLog_(w.id, 'DIEU_CHINH', n, after, '', admin.username, reason);
-  });
-  audit_(admin.username, 'LUOT_DIEU_CHINH', id, n + '; ' + reason);
-  return { after: after };
-}
-/** Chuyển lượt đã mua của một thiết bị sang thiết bị khác hoặc sang tài khoản (khách cài lại extension / mua tài khoản). */
-function creditTransfer(token, fromId, toId) {
-  const admin = requireAdmin_(token);
-  let moved = 0;
-  withLock_(function () {
-    const from = creditTarget_(fromId), to = creditTarget_(toId);
-    if (from.indexOf('d:') !== 0 || from === to) throw new Error('Chỉ chuyển lượt từ một thiết bị sang nơi khác.');
-    const a = walletOf_(from), b = walletOf_(to);
-    moved = Math.max(0, a.con);
-    if (!moved) throw new Error('Thiết bị này không có lượt đã mua để chuyển.');
-    if (b._new) walletSave_(b);
-    a.con -= moved; a.da_mua = Math.max(0, a.da_mua - moved); b.con += moved; b.da_mua += moved;
-    walletSave_(a); walletSave_(b);
-    creditLog_(from, 'CHUYEN', -moved, walletLeft_(a), to, admin.username, '');
-    creditLog_(to, 'CHUYEN', moved, walletLeft_(b), from, admin.username, '');
-  });
-  audit_(admin.username, 'LUOT_CHUYEN', fromId, '-> ' + toId + ': ' + moved);
-  return { moved: moved };
-}
-function creditReject(token, requestId) {
-  const admin = requireAdmin_(token);
-  withLock_(function () {
-    const r = tableRead_('LUOT_DENGHI').filter(function (x) { return x.ma === requestId; })[0];
-    if (!r || r.trang_thai !== 'CHO') throw new Error('Đề nghị này đã được xử lý. Hãy tải lại trang.');
-    r.trang_thai = 'TU_CHOI'; r.xu_ly_boi = admin.username; r.xu_ly_luc = nowText_();
-    tableWrite_('LUOT_DENGHI', r);
-  });
-  audit_(admin.username, 'LUOT_TU_CHOI', requestId, '');
-  return true;
-}
-function creditHistory(token, id) {
-  requireAdmin_(token);
-  const mine = function (r) { return r.id === id; };
-  return {
-    orders: tableRead_('LUOT_DOT').filter(mine).reverse().slice(0, 100).map(function (o) {
-      return { code: o.ma, time: o.time, amount: Number(o.so_tien), credits: Number(o.so_luot), status: o.trang_thai, paidAt: o.ngay_thu, by: o.nguoi_thu, before: o.du_truoc, after: o.du_sau };
-    }),
-    log: tableRead_('LUOT_NHATKY').filter(mine).reverse().slice(0, 200).map(function (r) {
-      return { time: r.time, kind: r.loai, amount: Number(r.so_luot), balance: Number(r.so_du), by: r.boi, note: r.ghi_chu };
-    })
-  };
-}
-/** Số liệu cho hai màn hình Khách hàng và Doanh thu - chi phí. */
-function creditReport(token) {
-  requireAdmin_(token);
-  const price = priceSettings_(), low = creditSettings_().low;
-  const wallets = tableRead_('LUOT_VI'), orders = tableRead_('LUOT_DOT'), log = tableRead_('LUOT_NHATKY'), tokens = tableRead_('LUOT_TOKEN');
-  const users = readUsers_().list.filter(function (u) { return u.role !== 'ADMIN'; });
-  const cost = function (t) {
-    // khoá miễn phí không tốn tiền; khoá chung và khoá riêng tính theo đơn giá đã khai
-    return t.khoa === 'thu_free' ? 0 : ((Number(t.token_vao) || 0) * price.priceIn + (Number(t.token_ra) || 0) * price.priceOut) / 1e6 * price.usdRate;
-  };
-  const months = {}, per = {};
-  const month = function (m) { return months[m] = months[m] || { month: m, collected: 0, sold: 0, used: 0, scans: 0, tokensIn: 0, tokensOut: 0, cost: 0 }; };
-  const cust = function (id) { return per[id] = per[id] || { collected: 0, used: 0, scans: 0, cost: 0, last: '' }; };
-  let pendingAmount = 0, pendingCount = 0;
-  orders.forEach(function (o) {
-    if (o.trang_thai === 'CHO_THU') { pendingAmount += Number(o.so_tien) || 0; pendingCount++; }
-    if (o.trang_thai !== 'DA_THU') return;
-    const m = month(o.ngay_thu.slice(0, 7));
-    m.collected += Number(o.so_tien) || 0; m.sold += Number(o.so_luot) || 0;
-    cust(o.id).collected += Number(o.so_tien) || 0;
-  });
-  log.forEach(function (r) {
-    if (r.loai !== 'TRU') return;
-    const n = -(Number(r.so_luot) || 0);
-    month(r.time.slice(0, 7)).used += n;
-    const c = cust(r.id);
-    c.used += n; if (r.time.slice(0, 10) > c.last) c.last = r.time.slice(0, 10);
-  });
-  tokens.forEach(function (t) {
-    const m = month(t.ngay.slice(0, 7)), c = cust(t.id), v = cost(t);
-    m.scans += Number(t.so_lan) || 0; m.tokensIn += Number(t.token_vao) || 0; m.tokensOut += Number(t.token_ra) || 0; m.cost += v;
-    c.scans += Number(t.so_lan) || 0; c.cost += v; if (t.ngay > c.last) c.last = t.ngay;
-  });
-  // Lượt đã bán mà khách chưa dùng (còn nợ khách)
-  const owed = wallets.reduce(function (sum, w) {
-    if (w.id.indexOf('x:') === 0) return sum;
-    return sum + Math.max(0, Math.min(Number(w.con) || 0, Number(w.da_mua) || 0));
-  }, 0);
-  const idleBefore = Utilities.formatDate(new Date(Date.now() - 30 * 86400000), TZ, 'yyyy-MM-dd');
-  const customers = { users: users.length, bought: 0, trial: 0, out: 0, low: 0, idle: 0, devices: 0, devicesBlocked: 0 };
-  const names = {};
-  users.forEach(function (u) {
-    const id = 'u:' + u.username, w = walletOf_(id, wallets), left = walletLeft_(w);
-    names[id] = u.username + (u.full_name ? ' – ' + u.full_name : '');
-    if (w.da_mua > 0) customers.bought++; else customers.trial++;
-    if (left <= 0) customers.out++; else if (left <= low) customers.low++;
-    if (!(per[id] && per[id].last >= idleBefore)) customers.idle++;
-  });
-  wallets.forEach(function (w) {
-    if (w.id.indexOf('d:') !== 0) return;
-    customers.devices++; if (w.khoa_thu === '1') customers.devicesBlocked++;
-    names[w.id] = deviceCode_(w.id);
-  });
-  return {
-    customers: customers,
-    totals: {
-      collected: Object.keys(months).reduce(function (a, k) { return a + months[k].collected; }, 0),
-      pendingAmount: pendingAmount, pendingCount: pendingCount, owed: owed,
-      sold: Object.keys(months).reduce(function (a, k) { return a + months[k].sold; }, 0),
-      used: Object.keys(months).reduce(function (a, k) { return a + months[k].used; }, 0),
-      cost: Math.round(Object.keys(months).reduce(function (a, k) { return a + months[k].cost; }, 0))
-    },
-    months: Object.keys(months).sort().reverse().slice(0, 12).map(function (k) { const m = months[k]; m.cost = Math.round(m.cost); return m; }),
-    list: Object.keys(names).map(function (id) {
-      const c = per[id] || cust(id);
-      return { id: id, name: names[id], type: id.indexOf('u:') === 0 ? 'USER' : 'DEVICE', collected: c.collected, used: c.used, scans: c.scans, cost: Math.round(c.cost), last: c.last, idle: !(c.last >= idleBefore) };
-    }).sort(function (a, b) { return b.collected - a.collected || b.used - a.used; })
-  };
-}
-
-/** Xoá tài khoản: cất ví sang id khác để tạo lại cùng tên không thừa hưởng lượt. Gọi trong khoá. */
-function creditForgetUser_(username) {
-  tableRead_('LUOT_VI').forEach(function (w) {
-    if (w.id !== 'u:' + username) return;
-    w.id = 'x:' + username + ':' + Date.now();
-    tableWrite_('LUOT_VI', w);
-  });
 }
 
 /* ---------- Quét không cần tài khoản (Extension) ----------
  * Không đăng nhập, không lưu Drive, không ghi Sheets: chỉ OCR rồi trả kết quả cho extension tự giữ trong phiên.
- * Khai báo ở Web Admin (Lượt quét): ANON_DAILY_LIMIT = số lượt dùng thử mỗi thiết bị (mặc định 10, 0 = tắt),
+ * Khai báo ở Web Admin (Cài đặt AI): ANON_DAILY_LIMIT = số lượt dùng thử mỗi thiết bị (mặc định 10, 0 = tắt),
  * ANON_GLOBAL_DAILY = tổng số lần quét dùng thử / ngày của mọi thiết bị (mặc định 500, chặn việc tự đổi mã thiết bị để lách hạn mức).
  * Bộ đếm lưu ở Script Property ANON_USAGE (JSON), tự đặt lại khi sang ngày (giờ Việt Nam).
  */
@@ -1683,7 +1299,7 @@ function scanAnonymous(deviceId, payload) {
   trial = w.con < Math.max(1, cost); // lượt đã mua thì không tính vào trần chung của dùng thử
   if (trial) withLock_(function () { anonReserve_(key, st); });
   try {
-    const r = scanCore_({ username: 'anon_' + key, perms: {} }, payload, true, trial); // scanCore_ đã áp rateLimit_ theo username
+    const r = scanCore_({ username: 'anon_' + key, perms: {} }, payload, true, null); // scanCore_ đã áp rateLimit_ theo username
     const ticket = cost ? makeTicket_(id, cost) : '';
     withLock_(function () {
       w = walletOf_(id);
@@ -1704,14 +1320,20 @@ function scanAnonymous(deviceId, payload) {
 function getAnonConfig(token) {
   requireAdmin_(token);
   const st = anonSettings_(), u = anonReadUsage_();
-  return { perDevice: st.perDevice, global: st.global, defaults: { perDevice: ANON_DEFAULTS.PER_DEVICE, global: ANON_DEFAULTS.GLOBAL }, today: { total: u.total, devices: Object.keys(u.dev).length } };
+  return { perDevice: st.perDevice, global: st.global, resetHours: resetHours_(), blockTrial: blockTrialOn_(), defaults: { perDevice: ANON_DEFAULTS.PER_DEVICE, global: ANON_DEFAULTS.GLOBAL }, today: { total: u.total, devices: Object.keys(u.dev).length } };
 }
-/** patch: { perDevice?, global? } số nguyên >= 0. perDevice = 0 hoặc global = 0 tắt quét không cần tài khoản. */
+/** patch: { perDevice?, global?, resetHours?, blockTrial? }. perDevice, global là số nguyên >= 0. perDevice = 0 hoặc global = 0 tắt quét không cần tài khoản. */
 function setAnonConfig(token, patch) {
   const admin = requireAdmin_(token);
   patch = patch || {};
   const p = PropertiesService.getScriptProperties();
   const changed = [];
+  if (patch.blockTrial === true || patch.blockTrial === false) { p.setProperty('CREDIT_BLOCK_TRIAL', patch.blockTrial ? 'on' : 'off'); changed.push('blockTrial=' + patch.blockTrial); }
+  if (patch.resetHours !== undefined && patch.resetHours !== null && patch.resetHours !== '') {
+    const h = Number(patch.resetHours);
+    if (!isFinite(h) || Math.floor(h) !== h || h < 1 || h > 720) throw new Error('Số giờ cấp lại phải là số nguyên từ 1 đến 720.');
+    p.setProperty('CREDIT_RESET_HOURS', String(h)); changed.push('resetHours=' + h);
+  }
   [['perDevice', 'ANON_DAILY_LIMIT', 1000], ['global', 'ANON_GLOBAL_DAILY', 100000]].forEach(function (x) {
     if (patch[x[0]] === undefined || patch[x[0]] === null || patch[x[0]] === '') return;
     const n = Number(patch[x[0]]);
@@ -1931,13 +1553,13 @@ function callGemini_(type, files, opts) {
     generationConfig: { responseMimeType: 'application/json', responseSchema: buildSchema_(type), temperature: 0 }
   };
   function url_(m) { return 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent'; }
-  const keys = USER_AI_ ? [USER_AI_.key] : geminiKeys_();
-  const own = !!USER_AI_ && !USER_AI_.trial; // khoá riêng của khách (khoá dùng thử báo lỗi như khoá chung)
-  const scope = USER_AI_ ? model + '|' + USER_AI_.user : model; // quá tải được nhớ riêng theo bộ khoá
+  const keys = USER_AI_ ? USER_AI_.keys : geminiKeys_();
+  const own = !!USER_AI_; // khoá của công ty khách: chỉ dùng khoá đó
+  const scope = USER_AI_ ? model + '|' + USER_AI_.company : model; // quá tải được nhớ riêng theo bộ khoá
   // Khoá đang "nghỉ" (vừa hết hạn mức/bị từ chối) được bỏ qua để khỏi tốn lượt gọi; hết khoá khả dụng thì báo ngay, không gọi mạng.
   const split = splitKeysByCooldown_(keys);
   if (!split.ready.length) {
-    throw new Error((own ? 'Khoá API riêng của công ty bạn đang hết hạn mức hoặc bị từ chối. Vui lòng thử lại sau hoặc liên hệ quản trị viên.' + OWN_QUOTA_MARK : 'Gemini đang quá tải hoặc hết hạn mức. Vui lòng thử lại sau.') + retryMarker_(split.minWaitSec));
+    throw new Error((own ? 'Khoá API của công ty bạn đang hết hạn mức, hết số dư hoặc bị từ chối. Kiểm tra tài khoản Google của công ty rồi thử lại.' + OWN_QUOTA_MARK : 'Gemini đang quá tải hoặc hết hạn mức. Vui lòng thử lại sau.') + retryMarker_(split.minWaitSec));
   }
   const ready = split.ready;
   function post_(key, m) {
@@ -1993,9 +1615,9 @@ function callGemini_(type, files, opts) {
     const c = resp.getResponseCode();
     if (c === 200) break;
     if (c >= 500) markOverload_(scope);
-    // Hết hạn mức (429), bị từ chối (403 / khoá sai): cho khoá này nghỉ rồi thử khoá kế tiếp (nếu có).
+    // Hết số dư trả trước (402), hết hạn mức (429), bị từ chối (403 / khoá sai): cho khoá này nghỉ rồi thử khoá kế tiếp (nếu có).
     // Lỗi máy chủ (5xx) là do model quá tải, không do khoá: thử khoá kế tiếp nhưng không cho khoá nghỉ.
-    if (c === 429 || c === 403 || c >= 500 || isBadKey_(resp)) {
+    if (c === 402 || c === 429 || c === 403 || c >= 500 || isBadKey_(resp)) {
       if (c < 500) markKeyCooldown_(used, cooldownSecFor_(resp, c));
       // Quá tải là do model: thử tối đa 2 khoá (hoặc dừng nếu đã quá 20 giây), đừng tốn thời gian thử hết
       if (c >= 500 && (++busy >= 2 || Date.now() - startedAt > 20000)) break;
@@ -2032,8 +1654,10 @@ function callGemini_(type, files, opts) {
   const code = resp.getResponseCode();
   if (code !== 200) {
     console.error('Gemini ' + code + ' (khoá ' + (keyIdx === 0 ? 'chính' : 'dự phòng') + '): ' + resp.getContentText().slice(0, 800));
-    if (own && (isBadKey_(resp) || code === 403)) throw new Error('Khoá API riêng của công ty bạn không hợp lệ hoặc bị từ chối. Liên hệ quản trị viên để cập nhật khoá.');
-    if (own && code === 429) throw new Error('Khoá API riêng của công ty bạn đã hết hạn mức. Vui lòng thử lại sau hoặc liên hệ quản trị viên.' + OWN_QUOTA_MARK + retryMarker_(retryAfterSec_(resp.getContentText(), Date.now())));
+    if (own && (isBadKey_(resp) || code === 403)) throw new Error('Khoá API của công ty bạn không hợp lệ hoặc bị từ chối. Hãy khai lại khoá.' + OWN_QUOTA_MARK);
+    if (own && code === 402) throw new Error('Tài khoản Google của công ty bạn đã hết số dư. Nạp thêm ở Google AI Studio, mục Billing, rồi quét lại.' + OWN_QUOTA_MARK);
+    if (own && code === 429) throw new Error('Khoá API của công ty bạn đã hết hạn mức. Vui lòng thử lại sau.' + OWN_QUOTA_MARK + retryMarker_(retryAfterSec_(resp.getContentText(), Date.now())));
+    if (code === 402) throw new Error('Khoá Gemini của hệ thống đã hết số dư (402). Quản trị viên kiểm tra ở Cài đặt AI.');
     if (isBadKey_(resp)) throw new Error('Khoá Gemini API không hợp lệ hoặc đã bị thu hồi. Quản trị viên vào Cài đặt AI để cập nhật khoá.');
     if (code === 403) throw new Error('Khoá Gemini API bị từ chối (403): chưa bật API hoặc khoá bị giới hạn. Quản trị viên kiểm tra khoá ở Cài đặt AI.');
     if (code === 404) throw new Error('Model Gemini "' + model + '" không tồn tại hoặc đã ngừng. Kiểm tra Script Property GEMINI_MODEL.');
@@ -2741,42 +2365,188 @@ function geminiKeys_() {
   return out;
 }
 
-/* ---- Khoá riêng theo tài khoản OCR (mỗi tài khoản = một công ty) ----
- * Có khoá riêng thì CHỈ dùng khoá đó, lỗi thì báo lỗi, không mượn khoá chung (để chi phí không lẫn giữa các công ty).
- * Chưa khai thì dùng khoá chung. Quét không đăng nhập luôn dùng khoá chung. */
-const USER_KEY_PREFIX = 'USER_GEMINI_KEY_';
-let USER_AI_ = null; // { user, key } của lượt quét đang chạy; null = dùng khoá chung
+/* ---- Công ty khách và khoá Gemini do khách tự khai ----
+ * ADMIN lập công ty và gán tối đa 3 tài khoản. Một trong các tài khoản đó (hoặc ADMIN) khai khoá một lần, cả công ty dùng chung.
+ * Khoá nằm trong Script Properties, chỉ trả về 4 ký tự cuối. Người dùng của công ty KHÔNG bao giờ mượn khoá của FAST. */
+const COMPANY_MAX_USERS = 3;
+const COMPANY_KEY_PROPS = ['CO_KEY_', 'CO_KEY2_']; // chính, dự phòng
+let USER_AI_ = null; // { company, keys } của lượt quét đang chạy; null = khoá của FAST
+const NO_COMPANY_KEY_MARK = ' [[NO_COMPANY_KEY]]';
 
-function userKeyOf_(username) {
-  return String(PropertiesService.getScriptProperties().getProperty(USER_KEY_PREFIX + username) || '').trim();
+function companyRows_() { return tableRead_('CONG_TY').filter(function (c) { return !!c.ma; }); }
+function companyUsers_(c) { return String(c.users || '').split(',').filter(Boolean); }
+function companyOf_(username, rows) {
+  return (rows || companyRows_()).filter(function (c) { return companyUsers_(c).indexOf(username) >= 0; })[0] || null;
+}
+function companyKeys_(id) {
+  const p = PropertiesService.getScriptProperties();
+  return COMPANY_KEY_PROPS.map(function (n) { return String(p.getProperty(n + id) || '').trim(); });
 }
 
-/** patch: { apiKey } để khai / đổi, { clear: true } để xoá. Khoá được thử gọi Gemini trước khi lưu. */
-function setUserAiKey(token, username, patch) {
-  const admin = requireAdmin_(token);
-  username = String(username || '').trim().toLowerCase();
-  patch = patch || {};
-  if (!readUsers_().list.some(function (x) { return x.username === username; })) throw new Error('Không tìm thấy tài khoản.');
-  const p = PropertiesService.getScriptProperties();
-  if (patch.clear === true) {
-    p.deleteProperty(USER_KEY_PREFIX + username);
-    audit_(admin.username, 'XOA_KHOA_RIENG', username, '');
-    return { hint: '', warn: false, message: 'Đã xoá khoá riêng. Tài khoản này dùng khoá chung.' };
+/** Chọn khoá cho lượt quét của người dùng thuộc công ty. Chỉ đọc mã QR (không gọi AI) thì không cần khoá. */
+function companyAi_(username, payload) {
+  const c = companyOf_(username);
+  const skipAi = payload.skipAi === true && payload.docType === 'CCCD';
+  if (!c) {
+    if (skipAi) return null;
+    throw new Error('Tài khoản của bạn chưa được gán công ty. Liên hệ quản trị viên.');
   }
-  const key = checkKeyFormat_(patch.apiKey);
-  // Mỗi công ty một khoá: không trùng khoá chung, không trùng khoá của tài khoản khác
-  if (geminiKeysSafe_().indexOf(key) >= 0) throw new Error('Khoá này đang là khoá chung của hệ thống. Khoá riêng phải là khoá khác. Chưa lưu.');
-  const all = p.getProperties();
-  const other = Object.keys(all).filter(function (n) {
-    return n.indexOf(USER_KEY_PREFIX) === 0 && n !== USER_KEY_PREFIX + username && String(all[n]).trim() === key;
-  })[0];
-  if (other) throw new Error('Khoá này đã khai cho tài khoản "' + other.slice(USER_KEY_PREFIX.length) + '". Chưa lưu.');
-  const r = testGeminiKey_(key, prop_('GEMINI_MODEL', DEFAULTS.GEMINI_MODEL));
-  if (!r.ok) throw new Error(r.message + ' Chưa lưu.');
-  p.setProperty(USER_KEY_PREFIX + username, key);
-  try { CacheService.getScriptCache().remove(cooldownCacheKey_(key)); } catch (e) { /* bỏ qua */ }
-  audit_(admin.username, 'DOI_KHOA_RIENG', username, keyHint_(key)); // chỉ ghi 4 ký tự cuối
-  return { hint: keyHint_(key), warn: r.warn, message: r.message };
+  const keys = companyKeys_(c.ma).filter(Boolean);
+  if (!keys.length && !skipAi) throw new Error('Công ty "' + c.ten + '" chưa khai khoá Gemini API. Hãy khai khoá rồi quét lại.' + NO_COMPANY_KEY_MARK);
+  return { company: c.ma, keys: keys };
+}
+
+/** Nhớ lỗi khoá gần nhất của công ty (cho ADMIN theo dõi); quét được thì xoá. Lỗi ghi không làm hỏng lượt quét. */
+function noteCompanyKey_(id, err) {
+  try {
+    const p = PropertiesService.getScriptProperties(), name = 'CO_ERR_' + id;
+    if (!err) { if (p.getProperty(name)) p.deleteProperty(name); return; }
+    const msg = String(err.message || err);
+    if (msg.indexOf(OWN_QUOTA_MARK) < 0) return; // lỗi không do khoá của công ty
+    p.setProperty(name, JSON.stringify({ time: nowText_(), message: msg.replace(/\s*\[\[[A-Z_]+(:\d+)?\]\]/g, '').slice(0, 300) }));
+  } catch (e) { console.error('Không ghi được trạng thái khoá: ' + e.message); }
+}
+
+/** Thông tin công ty để hiển thị: không bao giờ chứa khoá. */
+function companyView_(c) {
+  const keys = companyKeys_(c.ma);
+  let lastError = null;
+  try { lastError = JSON.parse(PropertiesService.getScriptProperties().getProperty('CO_ERR_' + c.ma) || 'null'); } catch (e) { lastError = null; }
+  return { id: c.ma, name: c.ten, users: companyUsers_(c), maxUsers: COMPANY_MAX_USERS, mainKey: keyHint_(keys[0]), backupKey: keyHint_(keys[1]), lastError: lastError };
+}
+
+function myCompany(token) {
+  const me = auth_(token);
+  const c = companyOf_(me.username);
+  return { company: c ? companyView_(c) : null };
+}
+
+function listCompanies(token) {
+  requireAdmin_(token);
+  const month = nowText_().slice(0, 7), tokens = tableRead_('LUOT_TOKEN');
+  return companyRows_().map(function (c) {
+    const view = companyView_(c);
+    const ids = view.users.map(function (u) { return 'u:' + u; });
+    const usage = { month: month, scans: 0, tokensIn: 0, tokensOut: 0 };
+    tokens.forEach(function (t) {
+      if (t.khoa !== 'rieng' || t.ngay.slice(0, 7) !== month || ids.indexOf(t.id) < 0) return;
+      usage.scans += Number(t.so_lan) || 0; usage.tokensIn += Number(t.token_vao) || 0; usage.tokensOut += Number(t.token_ra) || 0;
+    });
+    view.usage = usage;
+    return view;
+  });
+}
+
+/** ADMIN tạo / sửa công ty: { id?, name, users: [tên đăng nhập] }. */
+function saveCompany(token, data) {
+  const admin = requireAdmin_(token);
+  data = data || {};
+  const name = String(data.name || '').replace(/\s+/g, ' ').trim();
+  if (name.length < 2 || name.length > 100) throw new Error('Nhập tên công ty (2 đến 100 ký tự).');
+  const users = [];
+  (Array.isArray(data.users) ? data.users : []).forEach(function (u) {
+    u = String(u || '').trim().toLowerCase();
+    if (u && users.indexOf(u) < 0) users.push(u);
+  });
+  if (users.length > COMPANY_MAX_USERS) throw new Error('Mỗi công ty tối đa ' + COMPANY_MAX_USERS + ' tài khoản.');
+  const accounts = readUsers_().list;
+  users.forEach(function (u) {
+    const found = accounts.filter(function (x) { return x.username === u; })[0];
+    if (!found) throw new Error('Không tìm thấy tài khoản "' + u + '".');
+    if (found.role === 'ADMIN') throw new Error('Tài khoản ADMIN không thuộc công ty khách.');
+  });
+  let id = String(data.id || '');
+  withLock_(function () {
+    const rows = companyRows_();
+    const cur = id ? rows.filter(function (c) { return c.ma === id; })[0] : null;
+    if (id && !cur) throw new Error('Không tìm thấy công ty. Hãy tải lại trang.');
+    const others = rows.filter(function (c) { return c.ma !== id; });
+    if (others.some(function (c) { return c.ten.toLowerCase() === name.toLowerCase(); })) throw new Error('Tên công ty đã tồn tại.');
+    users.forEach(function (u) {
+      const o = companyOf_(u, others);
+      if (o) throw new Error('Tài khoản "' + u + '" đang thuộc công ty "' + o.ten + '".');
+    });
+    const row = cur || { ma: Utilities.getUuid().replace(/-/g, '').slice(0, 12), tao_luc: nowText_() };
+    row.ten = name; row.users = users.join(',');
+    tableWrite_('CONG_TY', row);
+    id = row.ma;
+  });
+  audit_(admin.username, 'LUU_CONG_TY', name, users.join(','));
+  return listCompanies(token);
+}
+
+function deleteCompany(token, id) {
+  const admin = requireAdmin_(token);
+  let name = '';
+  withLock_(function () {
+    const row = companyRows_().filter(function (c) { return c.ma === id; })[0];
+    if (!row) throw new Error('Không tìm thấy công ty. Hãy tải lại trang.');
+    name = row.ten;
+    const p = PropertiesService.getScriptProperties();
+    COMPANY_KEY_PROPS.concat(['CO_ERR_']).forEach(function (n) { p.deleteProperty(n + id); });
+    row.ma = ''; row.users = '';
+    tableWrite_('CONG_TY', row);
+  });
+  audit_(admin.username, 'XOA_CONG_TY', name, '');
+  return listCompanies(token);
+}
+
+/** Gỡ tài khoản bị xoá khỏi công ty. Gọi trong khoá. */
+function companyForgetUser_(username) {
+  companyRows_().forEach(function (c) {
+    const users = companyUsers_(c);
+    if (users.indexOf(username) < 0) return;
+    c.users = users.filter(function (u) { return u !== username; }).join(',');
+    tableWrite_('CONG_TY', c);
+  });
+}
+
+/**
+ * Khai / đổi / xoá khoá của công ty. patch: { companyId? (chỉ ADMIN), apiKey?, backupKey?, billingConfirmed, clear?, clearBackup? }.
+ * Người dùng chỉ sửa được khoá công ty mình. Khoá mới được thử gọi Gemini trước khi lưu.
+ */
+function setCompanyKey(token, patch) {
+  const me = auth_(token);
+  patch = patch || {};
+  const rows = companyRows_();
+  const c = me.role === 'ADMIN' ? rows.filter(function (x) { return x.ma === patch.companyId; })[0] : companyOf_(me.username, rows);
+  if (!c) throw new Error(me.role === 'ADMIN' ? 'Không tìm thấy công ty.' : 'Tài khoản của bạn chưa được gán công ty. Liên hệ quản trị viên.');
+  const p = PropertiesService.getScriptProperties();
+  const old = companyKeys_(c.ma);
+  if (patch.clear === true) {
+    COMPANY_KEY_PROPS.concat(['CO_ERR_']).forEach(function (n) { p.deleteProperty(n + c.ma); });
+    audit_(me.username, 'XOA_KHOA_CONG_TY', c.ten, '');
+    return { company: companyView_(c), message: 'Đã xoá khoá của công ty.' };
+  }
+  const main = String(patch.apiKey || '').trim() ? checkKeyFormat_(patch.apiKey) : '';
+  const backup = String(patch.backupKey || '').trim() ? checkKeyFormat_(patch.backupKey) : '';
+  const dropBackup = patch.clearBackup === true && !backup;
+  if (!main && !backup && !dropBackup) throw new Error('Chưa nhập khoá.');
+  if ((main || backup) && patch.billingConfirmed !== true) throw new Error('Hãy xác nhận khoá thuộc dự án Google đã bật thanh toán.');
+  const finalMain = main || old[0], finalBackup = backup || (dropBackup ? '' : old[1]);
+  if (!finalMain) throw new Error('Chưa khai khoá chính.');
+  if (finalMain === finalBackup) throw new Error('Khoá dự phòng phải khác khoá chính.');
+  const system = geminiKeysSafe_(), all = p.getProperties();
+  const model = prop_('GEMINI_MODEL', DEFAULTS.GEMINI_MODEL);
+  let warn = false;
+  [['Khoá chính', main], ['Khoá dự phòng', backup]].forEach(function (x) {
+    if (!x[1]) return;
+    const taken = system.indexOf(x[1]) >= 0 || Object.keys(all).some(function (n) {
+      return /^CO_KEY2?_/.test(n) && n.replace(/^CO_KEY2?_/, '') !== c.ma && String(all[n]).trim() === x[1];
+    });
+    if (taken) throw new Error(x[0] + ' đã được dùng ở nơi khác trong hệ thống. Hãy tạo khoá của riêng công ty. Chưa lưu.');
+    const r = testGeminiKey_(x[1], model);
+    if (!r.ok) throw new Error(x[0] + ': ' + r.message + ' Chưa lưu.');
+    if (r.warn) warn = true;
+  });
+  p.setProperty(COMPANY_KEY_PROPS[0] + c.ma, finalMain);
+  if (finalBackup) p.setProperty(COMPANY_KEY_PROPS[1] + c.ma, finalBackup); else p.deleteProperty(COMPANY_KEY_PROPS[1] + c.ma);
+  p.deleteProperty('CO_ERR_' + c.ma);
+  [main, backup].filter(Boolean).forEach(function (k) {
+    try { CacheService.getScriptCache().remove(cooldownCacheKey_(k)); } catch (e) { /* bỏ qua */ }
+  });
+  audit_(me.username, 'KHAI_KHOA_CONG_TY', c.ten, [main && 'chinh ' + keyHint_(main), backup && 'du_phong ' + keyHint_(backup), dropBackup && 'xoa_du_phong'].filter(Boolean).join('; '));
+  return { company: companyView_(c), message: 'Đã lưu khoá cho công ty ' + c.ten + '.' + (warn ? ' Khoá đang tạm hết hạn mức.' : '') };
 }
 
 /* ---- Khoá Gemini "nghỉ" (cooldown): nhớ khoá vừa lỗi để lần quét sau dùng thẳng khoá còn dùng được ---- */

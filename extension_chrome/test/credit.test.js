@@ -8,14 +8,11 @@ test('CV 2 lượt, loại khác 1, chỉ đọc QR không tính', () => {
   assert.equal(scanCost('CV_UNGVIEN'), 2); assert.equal(scanCost('CV_NHANVIEN'), 2);
   assert.equal(scanCost('CCCD'), 1); assert.equal(scanCost('CCCD', true), 0);
 });
-test('hiển thị lượt và khoá nút Quét', () => {
+test('hiển thị lượt dùng thử và khoá nút Quét', () => {
   assert.equal(creditStatus(null).line, '');
-  assert.equal(creditStatus({ unlimited: true }).blocked, false);
-  assert.equal(creditStatus({ remaining: 148, low: 20 }).line, 'Còn 148 lượt');
-  assert.match(creditStatus({ remaining: 12, low: 20 }).line, /sắp hết/);
-  assert.deepEqual([creditStatus({ remaining: 0, low: 20 }).blocked, creditStatus({ remaining: 0, low: 20 }).line], [true, 'Đã hết lượt, liên hệ quản trị viên.']);
-  assert.equal(creditStatus({ remaining: 1, low: 0 }, 2).blocked, true);
-  assert.equal(creditStatus({ remaining: 1, low: 0 }, 1).blocked, false);
+  assert.equal(creditStatus({ remaining: 8, resetAt: 0 }).line, 'Còn 8 lượt dùng thử');
+  assert.equal(creditStatus({ remaining: 1, resetAt: 0 }, 2).blocked, true);
+  assert.equal(creditStatus({ remaining: 1, resetAt: 0 }, 1).blocked, false);
   assert.equal(creditStatus({ remaining: 0, resetAt: 0 }, 0).blocked, false); // chỉ đọc QR
   assert.equal(creditStatus({ remaining: 0, resetAt: 5 }).line, 'Đã hết lượt dùng thử.');
   assert.match(creditStatus({ remaining: 0, resetAt: 0, blocked: true }).line, /đã đăng nhập/);
@@ -42,4 +39,12 @@ test('giao diện: chỉ trừ khi có ô điền được; dấu hiệu hết l
   assert.match(src, /if \(r\.filled\.length\) chargeNow\(\)/);
   assert.match(src, /deferCharge/);
   assert.deepEqual(splitRetry('Bạn còn 0 lượt. [[OUT_OF_CREDIT]]'), { text: 'Bạn còn 0 lượt.', seconds: null, outOfCredit: true });
+});
+test('khoá công ty: không lưu trên máy, lỗi khoá không chuyển sang dùng thử', () => {
+  const src = fs.readFileSync(new URL('../sidepanel.js', import.meta.url), 'utf8');
+  const part = src.slice(src.indexOf('/* ---------- Khoá Gemini của công ty'), src.indexOf('const LIMIT_OPEN_KEY'));
+  assert.match(part, /setCompanyKey/);
+  assert.doesNotMatch(part, /chrome\.storage|localStorage/);
+  assert.doesNotMatch(src, /btn-scan-anon|myCredit|anonRequestTopup/);
+  assert.deepEqual(splitRetry('Chưa khai khoá. [[NO_COMPANY_KEY]]'), { text: 'Chưa khai khoá.', seconds: null, noCompanyKey: true });
 });

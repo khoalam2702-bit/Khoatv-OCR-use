@@ -1,4 +1,5 @@
-// Lượt quét: CV tính 2 lượt, loại khác 1; chỉ đọc QR CCCD không tính. Chỉ trừ khi đã điền được lên FBO.
+// Lượt dùng thử (chỉ khi không đăng nhập): CV tính 2 lượt, loại khác 1; chỉ đọc QR CCCD không tính. Chỉ trừ khi đã điền được lên FBO.
+// Người đăng nhập không tính lượt: công ty trả phí AI trực tiếp cho Google bằng khoá của mình.
 const KEY = 'creditPending'; // phiếu đã điền xong nhưng chưa báo được cho máy chủ
 
 export function scanCost(type, qrOnly) {
@@ -13,21 +14,19 @@ export function formatTime(ms) {
 }
 
 /**
- * view: dữ liệu lượt của máy chủ (myCredit / anonCredit); need: số lượt loại đang chọn cần (0 = không tính).
- * Trả { line, warn, blocked, short } để giao diện hiển thị; view = null (máy chủ bản cũ) hoặc ADMIN thì không hiện, không chặn.
+ * view: dữ liệu lượt của thiết bị (anonCredit); need: số lượt loại đang chọn cần (0 = không tính).
+ * Trả { line, warn, blocked, short } để giao diện hiển thị; view = null (đã đăng nhập) thì không hiện, không chặn.
  */
 export function creditStatus(view, need = 1) {
-  const off = { line: '', warn: false, blocked: false, short: false };
-  if (!view || view.unlimited) return off;
-  const n = view.remaining, device = view.resetAt !== undefined;
+  if (!view) return { line: '', warn: false, blocked: false, short: false };
+  const n = view.remaining;
   const short = n < Math.max(1, need);
   const blocked = need > 0 && n < need;
   if (view.blocked && short) return { line: 'Máy này đã đăng nhập tài khoản OCR nên không còn lượt dùng thử. Hãy đăng nhập tài khoản OCR.', warn: true, blocked, short };
-  let line = 'Còn ' + n + ' lượt';
-  if (n <= 0) line = device ? 'Đã hết lượt dùng thử.' : 'Đã hết lượt, liên hệ quản trị viên.';
-  else if (n < need) line = 'Còn ' + n + ' lượt, tài liệu này cần ' + need + ' lượt.' + (device ? '' : ' Liên hệ quản trị viên.');
-  else if (!device && n <= (view.low || 0)) line += ', sắp hết. Liên hệ quản trị viên để gia hạn.';
-  return { line, warn: blocked || n <= 0 || (!device && n <= (view.low || 0)), blocked, short };
+  let line = 'Còn ' + n + ' lượt dùng thử';
+  if (n <= 0) line = 'Đã hết lượt dùng thử.';
+  else if (n < need) line = 'Còn ' + n + ' lượt, tài liệu này cần ' + need + ' lượt.';
+  return { line, warn: blocked || n <= 0, blocked, short };
 }
 
 /**

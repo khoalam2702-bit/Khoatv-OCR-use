@@ -19,7 +19,7 @@ import { scanCost, creditStatus, createCharger, chargeStorage, formatTime } from
 const $ = (id) => document.getElementById(id);
 const call = createGasClient({ getUrl: async () => (await getSettings()).gasUrl });
 
-const state = { auth: null, anon: false, config: null, type: null, files: [], scan: null, saved: null, photo: null, jobs: [], jobDone: [], credit: null };
+const state = { auth: null, anon: false, config: null, type: null, files: [], scan: null, saved: null, photo: null, jobs: [], jobDone: [], credit: null, company: null };
 
 /* ---------- Giao diện chung ---------- */
 function show(view) {
@@ -81,7 +81,7 @@ async function api(action, args, retried, opts) {
 /** keepPassword: hết phiên thì giữ mật khẩu đã nhớ; người dùng bấm Đăng xuất thì xoá mật khẩu đã nhớ (giữ tên đăng nhập). */
 async function logout(message, keepPassword) {
   try { if (state.auth) await call('logout', [state.auth.token]); } catch { /* bỏ qua */ }
-  state.auth = null; state.credit = null; await setAuth(null);
+  state.auth = null; state.credit = null; state.company = null; await setAuth(null);
   $('btn-inspect').hidden = true; $('inspect-box').hidden = true;
   if (!keepPassword) await forgetOcrPassword();
   $('who').textContent = ''; $('btn-fbo-login').hidden = true;
@@ -104,12 +104,12 @@ async function renderAnonOption() {
   const n = state.config.limits.anonPerDay;
   if (!(n > 0)) return;
   btn.hidden = false; hint.hidden = false;
-  hint.textContent = 'Không cần tài khoản: dùng thử ' + n + ' lượt trên thiết bị này, hết lượt được tự động cấp lại sau ' + state.config.limits.anonResetHours + ' giờ. Chỉ dùng để điền form FBO.';
+  hint.textContent = 'Không cần tài khoản: dùng thử ' + n + ' lượt trên thiết bị này, hết lượt được tự động cấp lại sau ' + state.config.limits.anonResetHours + ' giờ. Chỉ dùng tài liệu mẫu, chỉ để điền form FBO.';
 }
 
 /** Vào chế độ không cần tài khoản: không có phiên đăng nhập. */
 async function enterAnon(keepDraft) {
-  state.anon = true; state.auth = null; state.credit = null;
+  state.anon = true; state.auth = null; state.credit = null; state.company = null; $('co-key').hidden = true;
   await setAnonMode(true);
   $('who').textContent = ''; $('who').title = '';
   $('btn-inspect').hidden = true; $('btn-fbo-login').hidden = false;
@@ -155,7 +155,7 @@ async function loadConfig() {
 }
 
 async function enter(keepDraft) {
-  state.anon = false; state.credit = null; await setAnonMode(false); $('btn-logout').textContent = 'Đăng xuất OCR'; $('who').title = '';
+  state.anon = false; state.credit = null; await setAnonMode(false); $('btn-logout').textContent = 'Đăng xuất OCR'; $('who').title = ''; state.company = null; $('co-key').hidden = true; $('co-key').open = false;
   $('who').textContent = state.auth.me.name + ' (' + state.auth.me.username + ')';
   $('btn-inspect').hidden = state.auth.me.role !== 'ADMIN'; // "Dò form" chỉ dành cho quản trị viên (người lập ánh xạ)
   $('btn-fbo-login').hidden = false;
@@ -260,13 +260,11 @@ async function addFiles(list) {
   renderFiles(); updateScanBtn();
 }
 
-/* ---------- Lượt quét: số còn lại, trừ khi điền được lên FBO, đề nghị gia hạn khi không đăng nhập ---------- */
+/* ---------- Lượt dùng thử (chỉ khi không đăng nhập): trừ khi điền được lên FBO ---------- */
 const needNow = () => (state.type ? scanCost(state.type, state.type === 'CCCD' && $('in-qronly').checked) : 1);
-const creditNow = () => creditStatus(state.credit, needNow());
-const myOwner = () => (state.anon ? 'anon' : state.auth ? 'u:' + state.auth.me.username : '');
-/** Chỉ nhận số lượt đúng với chế độ đang dùng (lượt quét không đăng nhập của người đã đăng nhập không đè lên số của tài khoản). */
+const creditNow = () => creditStatus(state.anon ? state.credit : null, needNow());
 function setCredit(owner, view) {
-  if (owner !== myOwner()) return;
+  if (owner !== 'anon' || !state.anon) return;
   state.credit = view;
   updateScanBtn();
 }
@@ -276,52 +274,77 @@ function renderCredit() {
   bar.hidden = !c.line || !$('view-login').hidden;
   bar.className = 'credit' + (c.warn ? ' warn' : '');
   $('credit-line').textContent = c.line;
-  const trial = !!(state.anon && v && c.short && !v.blocked);
+  const waiting = !!(state.anon && v && c.short && !v.blocked);
   const note = $('credit-note');
-  note.hidden = !trial;
-  if (trial) {
-    note.textContent = (v.requested ? 'Đã gửi đề nghị gia hạn, chờ quản trị viên xử lý. ' : '') +
-      (v.resetAt ? 'Lượt được tự động cấp lại lúc ' + formatTime(v.resetAt) + '. ' : v.enabled ? 'Lượt được tự động cấp lại sau ' + state.config.limits.anonResetHours + ' giờ. ' : 'Quét không đăng nhập đang tắt. ') +
+  note.hidden = !waiting;
+  if (waiting) {
+    note.textContent = (v.resetAt ? 'Lượt được tự động cấp lại lúc ' + formatTime(v.resetAt) + '. ' : v.enabled ? 'Lượt được tự động cấp lại sau ' + state.config.limits.anonResetHours + ' giờ. ' : 'Quét không đăng nhập đang tắt. ') +
       'Mã máy: ' + v.code + '.';
   }
-  const canAsk = trial && !v.requested;
-  $('btn-topup').hidden = !canAsk || !$('topup-form').hidden;
-  if (!canAsk) $('topup-form').hidden = true;
   return c;
 }
 async function refreshCredit() {
-  const owner = myOwner();
-  if (!owner) return;
   try {
-    await charger.flush(owner);
-    setCredit(owner, state.anon ? await call('anonCredit', [await getDeviceId(), needNow()]) : await api('myCredit', []));
-  } catch (e) { /* máy chủ bản cũ hoặc mất mạng: không hiện số lượt, không chặn */ }
+    await charger.flush('anon');
+    if (state.anon) setCredit('anon', await call('anonCredit', [await getDeviceId(), needNow()]));
+  } catch (e) { /* mất mạng: không hiện số lượt, không chặn */ }
 }
 const charger = createCharger({
   ...chargeStorage,
-  send: async (owner, ticket) => (owner === 'anon' ? call('anonCharge', [await getDeviceId(), ticket]) : api('chargeScan', [ticket])),
+  send: async (owner, ticket) => call('anonCharge', [await getDeviceId(), ticket]),
   onUpdate: setCredit
 });
-/** Đã điền được ít nhất một ô: trừ lượt của lần quét này (mỗi lần quét một phiếu, điền lại không trừ thêm). */
+/** Đã điền được ít nhất một ô: trừ lượt dùng thử của lần quét này (mỗi lần quét một phiếu, điền lại không trừ thêm). */
 function chargeNow() {
   const c = state.scan && state.scan.charge;
-  if (!c || (c.owner !== 'anon' && c.owner !== myOwner())) return;
+  if (!c || c.owner !== 'anon') return;
   state.scan.charge = null;
   persistDraft();
   charger.charge(c.owner, c.ticket);
 }
-async function sendTopup() {
-  const btn = $('btn-topup-send'), err = $('topup-error');
+$('in-qronly').onchange = () => updateScanBtn();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && $('view-login').hidden) { refreshCredit(); loadCompany(); } });
+
+/* ---------- Khoá Gemini của công ty: khai một lần, cả công ty dùng chung. Khoá không lưu trên máy này. ---------- */
+const needsCompany = () => !!(state.auth && !state.anon && state.auth.me.role !== 'ADMIN');
+function renderCompany() {
+  const box = $('co-key'), c = state.company;
+  box.hidden = !needsCompany() || !c;
+  if (box.hidden) return;
+  const co = c.company;
+  const bad = !co || !co.mainKey || !!co.lastError;
+  box.classList.toggle('warn', bad);
+  $('co-key-form').hidden = !co;
+  $('co-key-title').textContent = !co ? 'Tài khoản chưa được gán công ty' : !co.mainKey ? 'Chưa khai khoá API cho ' + co.name : 'Khoá API công ty: ' + co.mainKey + (co.lastError ? ' (đang lỗi)' : '');
+  $('co-key-status').textContent = !co ? 'Liên hệ quản trị viên để được gán công ty trước khi quét.'
+    : !co.mainKey ? 'Cần khai khoá thì mới quét được.'
+      : co.name + ' · dự phòng: ' + (co.backupKey || 'không có') + (co.lastError ? ' · ' + co.lastError.message : '');
+  if (!co || !co.mainKey) box.open = true;
+}
+async function loadCompany() {
+  if (!needsCompany()) { state.company = null; renderCompany(); return; }
+  try { state.company = await api('myCompany', []); renderCompany(); } catch (e) { /* mất mạng: lần quét sẽ báo lỗi */ }
+}
+function openCompanyKey() { const box = $('co-key'); if (box.hidden) return; box.open = true; box.scrollIntoView({ block: 'nearest' }); $('co-key-main').focus(); }
+async function saveCompanyKey(ev) {
+  ev.preventDefault();
+  const btn = $('co-key-save'), err = $('co-key-error');
   err.textContent = '';
-  busy(btn, true, 'Đang gửi...');
-  try { setCredit('anon', await call('anonRequestTopup', [await getDeviceId(), $('in-company').value, $('in-phone').value])); $('topup-form').hidden = true; renderCredit(); }
-  catch (e) { err.textContent = splitRetry(e.message).text; }
+  const apiKey = $('co-key-main').value.trim(), backupKey = $('co-key-backup').value.trim();
+  if (!apiKey && !backupKey) { err.textContent = 'Chưa nhập khoá.'; return; }
+  if (!$('co-key-billing').checked) { err.textContent = 'Hãy xác nhận khoá thuộc dự án Google đã bật thanh toán.'; return; }
+  busy(btn, true, 'Đang kiểm tra khoá...');
+  try {
+    const r = await api('setCompanyKey', [{ apiKey, backupKey, billingConfirmed: true }]);
+    state.company = { company: r.company };
+    $('co-key-main').value = ''; $('co-key-backup').value = ''; $('co-key-billing').checked = false;
+    $('co-key').open = false;
+    showOwnQuota(''); renderCompany(); msg(r.message, 'info');
+  } catch (e) { err.textContent = splitRetry(e.message).text; }
   finally { busy(btn, false); }
 }
-$('btn-topup').onclick = () => { $('topup-form').hidden = false; $('btn-topup').hidden = true; $('in-company').focus(); };
-$('btn-topup-send').onclick = sendTopup;
-$('in-qronly').onchange = () => updateScanBtn();
-document.addEventListener('visibilitychange', () => { if (!document.hidden && $('view-login').hidden) refreshCredit(); });
+$('co-key-form').onsubmit = saveCompanyKey;
+$('btn-own-key').onclick = openCompanyKey;
 
 const LIMIT_OPEN_KEY = 'ocrLimitOpen';
 /** Ghi chú giới hạn dưới khu chọn tệp: tệp, dung lượng, số lần quét, thời gian, hạn mức AI. */
@@ -330,12 +353,12 @@ function renderLimits() {
   const items = [
     'Tối đa ' + L.maxFiles + ' tệp mỗi tài liệu (ví dụ CCCD 2 mặt = 2 ảnh).',
     'Dung lượng: mỗi tệp tối đa ' + mb(L.maxFileBytes) + ' MB, tổng các tệp tối đa ' + mb(L.maxTotalBytes) + ' MB. Chỉ nhận JPG, PNG, WEBP, PDF; ảnh tự nén JPG, cạnh dài tối đa 2400 px.',
-    'Mỗi lần quét CV tính 2 lượt, loại khác 1 lượt. Chỉ trừ lượt khi điền được lên FBO (loại chưa có form FBO thì trừ khi quét xong). Quét lỗi không bị trừ.',
-    state.anon ? 'Đăng nhập tài khoản OCR để dùng số lượt của đơn vị. PDF dài nên tách 5-10 trang mỗi lượt.'
+    ...(state.anon ? ['Dùng thử: CV tính 2 lượt, loại khác 1 lượt. Chỉ trừ khi điền được lên FBO (loại chưa có form FBO thì trừ khi quét xong). Quét lỗi không bị trừ.'] : ['Phí đọc AI tính trên khoá Gemini API của công ty, trả trực tiếp cho Google.']),
+    state.anon ? 'Đăng nhập tài khoản OCR để quét tài liệu thật bằng khoá của công ty. PDF dài nên tách 5-10 trang mỗi lượt.'
       : 'Số lần quét: tối đa ' + L.scanPer10Min + ' lần mỗi 10 phút cho mỗi tài khoản. PDF dài nên tách 5-10 trang mỗi lượt.',
     'Mỗi lần quét chờ tối đa 120 giây; quá thời gian sẽ tự dừng, hãy quét lại với ít trang hơn. Đang quét có thể bấm Dừng.',
     ...(state.anon ? [] : ['Phiên đăng nhập kéo dài ' + L.sessionHours + ' giờ.']),
-    'Hạn mức AI (Gemini) do Google quy định theo phút và theo ngày, mọi người dùng chung. Hết hạn mức phút: chờ khoảng 1 phút. Hết hạn mức ngày: quét lại được sau ' + dailyResetTime() + ' (đồng hồ đếm ngược tối đa 30 phút, chạy xong vẫn có thể phải chờ đến giờ này).'
+    'Hạn mức AI (Gemini) do Google quy định theo phút và theo ngày' + (state.anon ? ', mọi người dùng thử dùng chung' : ', tính theo tài khoản Google của công ty') + '. Hết hạn mức phút: chờ khoảng 1 phút. Hết hạn mức ngày: quét lại được sau ' + dailyResetTime() + ' (đồng hồ đếm ngược tối đa 30 phút, chạy xong vẫn có thể phải chờ đến giờ này).'
   ];
   const box = $('limit-hint');
   box.textContent = '';
@@ -347,10 +370,11 @@ function renderLimits() {
   sum.textContent = 'Giới hạn và lưu ý khi quét';
   det.appendChild(sum);
   if (state.anon) {
+    det.open = true;
     // Chế độ không đăng nhập bị giới hạn lượt: cảnh báo đứng đầu phần thu gọn.
     const w = document.createElement('div');
     w.className = 'anon-warn';
-    w.textContent = '⚠ Bạn đang dùng không đăng nhập: dùng thử ' + L.anonPerDay + ' lượt trên thiết bị này, hết lượt được tự động cấp lại sau ' + L.anonResetHours + ' giờ. Lượt AI dùng chung có thể hết sớm hơn, khi đó quét lại sau ' + dailyResetTime() + '.';
+    w.textContent = '⚠ Dùng thử chạy trên khoá AI miễn phí: Google được dùng dữ liệu gửi lên và có thể có người đọc. Chỉ quét tài liệu mẫu, không quét giấy tờ thật. Mỗi thiết bị ' + L.anonPerDay + ' lượt, cấp lại sau ' + L.anonResetHours + ' giờ; hạn mức chung có thể hết sớm hơn.';
     det.appendChild(w);
   }
   const ul = document.createElement('ul');
@@ -369,6 +393,7 @@ function resetScan(keepDraft) {
   renderTypes(); renderFiles(); updateScanBtn();
   renderLimits();
   refreshCredit();
+  loadCompany();
 }
 
 /* ---------- Quét ---------- */
@@ -408,17 +433,15 @@ function stopScanProgress(success, detail) {
 }
 
 let scanStop = null; // lượt quét đang chạy, để nút Dừng huỷ
+/** Khoá công ty lỗi: báo và mời khai lại. Không chuyển sang dùng thử để dữ liệu thật không đi qua khoá miễn phí. */
 function showOwnQuota(text) {
   $('own-quota-text').textContent = text || '';
-  // máy đã đăng nhập bị chặn dùng thử thì không mời quét không đăng nhập (trừ quản trị viên)
-  const blocked = state.config && state.config.limits.blockTrial && !(state.auth && state.auth.me.role === 'ADMIN');
-  $('btn-scan-anon').hidden = !(state.config && state.config.limits.anonPerDay > 0) || !!blocked;
+  $('btn-own-key').hidden = !needsCompany();
   $('own-quota').hidden = !text;
 }
 
-/** forceAnon: người dùng bấm "Quét không đăng nhập" sau khi hết hạn mức; chỉ áp dụng cho lượt này. */
-async function doScan(forceAnon) {
-  const asAnon = state.anon || forceAnon === true;
+async function doScan() {
+  const asAnon = state.anon;
   showOwnQuota('');
   msg('');
   const btn = $('btn-scan');
@@ -444,7 +467,7 @@ async function doScan(forceAnon) {
     if (qrFirst) setScanStage(skipAiUsed ? 'save' : 'ai');
     // Loại có form FBO: máy chủ chưa trừ lượt, chỉ trừ khi điền được. Loại chưa có form: trừ khi quét xong.
     const deferCharge = hasMapping((await getSettings()).fboMappings, state.type);
-    const owner = asAnon ? 'anon' : myOwner();
+    const owner = asAnon ? 'anon' : '';
     const [r, qr2] = await Promise.all([
       asAnon
         ? call('scanAnonymous', [await getDeviceId(), { docType: state.type, files, skipAi: skipAiUsed, deferCharge }], { signal: stop.signal })
@@ -456,7 +479,8 @@ async function doScan(forceAnon) {
     qr = qr || qr2;
     if (!skipAiUsed) clearQuotaWait(); // AI trả kết quả được thì hạn mức không còn là vấn đề
     if (r.charge) r.charge = { ticket: r.charge.ticket, owner };
-    if (asAnon ? r.anon : r.credit) setCredit(owner, asAnon ? r.anon : r.credit);
+    if (r.anon) setCredit('anon', r.anon);
+    if (state.company && state.company.company && state.company.company.lastError) loadCompany();
     r.data = r.data || {};
     const used = mergeQr(r.data, qr);
     if (qr && skipAiUsed) r.data.quoc_tich = r.data.quoc_tich || 'Việt Nam'; // thẻ CCCD chỉ cấp cho công dân Việt Nam
@@ -474,14 +498,14 @@ async function doScan(forceAnon) {
     else if (qrFirst) msg('Không đọc được mã QR, đã quét bằng OCR như thường.', 'info');
     if (r.fallbackModel) msg('Máy chủ AI chính đang quá tải nên lượt này đọc bằng model dự phòng (' + r.fallbackModel + '). Hãy kiểm tra kỹ dấu tiếng Việt và các con số.', 'info');
     const tm = r && r.timing;
-    const left = asAnon && !state.anon && r.anon ? 'Còn ' + r.anon.remaining + ' lượt không đăng nhập trên máy này.' : '';
-    stopScanProgress(true, ((tm ? '(AI ' + (tm.aiMs / 1000).toFixed(1) + 's' + (tm.retries ? ', thử lại ' + tm.retries + ' lần' : '') + ') ' : '') + left).trim());
+    stopScanProgress(true, ((tm ? '(AI ' + (tm.aiMs / 1000).toFixed(1) + 's' + (tm.retries ? ', thử lại ' + tm.retries + ' lần' : '') + ')' : '')).trim());
   } catch (e) {
     stopScanProgress(false);
     const r = splitRetry(e.message);
     if (e.code === 'CANCELLED') msg('Đã dừng quét. Máy chủ có thể vẫn xử lý nốt lượt đã gửi.', 'info');
     else if (r.outOfCredit) { msg(r.text); refreshCredit(); }
-    else if (r.ownQuota) { msg(''); showOwnQuota(r.text); }
+    else if (r.noCompanyKey) { msg(r.text); loadCompany().then(openCompanyKey); }
+    else if (r.ownQuota) { msg(''); showOwnQuota(r.text); loadCompany(); }
     else if (r.seconds) { startQuotaWait(r.seconds); msg(''); } // hết hạn mức: banner đếm ngược thay cho thông báo lỗi
     else msg(r.text);
   }
@@ -838,7 +862,6 @@ $('btn-pick').onclick = () => $('in-files').click();
 $('in-files').onchange = (e) => { addFiles(e.target.files); e.target.value = ''; };
 $('btn-scan').onclick = doScan;
 $('btn-stop-scan').onclick = () => { if (scanStop) scanStop.abort(); };
-$('btn-scan-anon').onclick = () => doScan(true);
 $('btn-back').onclick = () => { state.scan = null; if (state.anon) setAnonDraft(null); show('scan'); updateScanBtn(); refreshCredit(); };
 $('btn-fill').onclick = doFill;
 $('btn-next').onclick = async () => { await saveUnmapped(); if (state.anon) setAnonDraft(null); resetScan(); msg(''); show('scan'); updateScanBtn(); };
